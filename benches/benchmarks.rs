@@ -1,11 +1,13 @@
 use criterion::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use mongodb_voyageai::chunk::chunking::{
+    ChunkConfig, chunk_by_sentences, chunk_fixed_size, chunk_recursive,
+};
+use mongodb_voyageai::chunk::normalizer::{NormalizerConfig, normalize};
+use mongodb_voyageai::pairwise::cosine_similarity::{cosine_similarity, k_nearest_neighbors};
 use mongodb_voyageai::{
     Client, Config, ContextualizedEmbed, Embed, OutputDtype, Rerank, Reranking, Usage, client,
     model,
 };
-use mongodb_voyageai::chunk::chunking::{ChunkConfig, chunk_by_sentences, chunk_fixed_size, chunk_recursive};
-use mongodb_voyageai::chunk::normalizer::{NormalizerConfig, normalize};
-use mongodb_voyageai::pairwise::cosine_similarity::{cosine_similarity, k_nearest_neighbors};
 use ndarray::{Array1, Array2};
 
 // ---------------------------------------------------------------------------
@@ -116,7 +118,7 @@ fn sample_text_long() -> String {
 
 fn random_matrix(rows: usize, cols: usize) -> Array2<f32> {
     let data: Vec<f32> = (0..rows * cols)
-        .map(|i| ((i as f32 * 0.7071) % 2.0) - 1.0)
+        .map(|i| ((i as f32 * std::f32::consts::FRAC_1_SQRT_2) % 2.0) - 1.0)
         .collect();
     Array2::from_shape_vec((rows, cols), data).unwrap()
 }
@@ -406,8 +408,17 @@ fn bench_cosine_similarity(c: &mut Criterion) {
 fn bench_knn(c: &mut Criterion) {
     let mut group = c.benchmark_group("k_nearest_neighbors");
 
-    for (n_docs, dims, k) in [(100, 512, 5), (100, 512, 10), (1000, 512, 10), (1000, 1024, 5)] {
-        let query = Array1::from_vec((0..dims).map(|i| ((i as f32 * 0.7071) % 2.0) - 1.0).collect());
+    for (n_docs, dims, k) in [
+        (100, 512, 5),
+        (100, 512, 10),
+        (1000, 512, 10),
+        (1000, 1024, 5),
+    ] {
+        let query = Array1::from_vec(
+            (0..dims)
+                .map(|i| ((i as f32 * std::f32::consts::FRAC_1_SQRT_2) % 2.0) - 1.0)
+                .collect(),
+        );
         let docs = random_matrix(n_docs, dims);
 
         group.bench_function(format!("{n_docs}docs_{dims}d_top{k}"), |b| {
@@ -509,7 +520,12 @@ fn bench_normalize(c: &mut Criterion) {
 
     // Long text with prose preset
     group.bench_function("long_prose", |b| {
-        b.iter(|| normalize(black_box(&long_dirty), black_box(&NormalizerConfig::prose())));
+        b.iter(|| {
+            normalize(
+                black_box(&long_dirty),
+                black_box(&NormalizerConfig::prose()),
+            )
+        });
     });
 
     group.finish();
@@ -609,17 +625,9 @@ criterion_group!(
     bench_client_rerank_roundtrip,
 );
 
-criterion_group!(
-    vectorops,
-    bench_cosine_similarity,
-    bench_knn,
-);
+criterion_group!(vectorops, bench_cosine_similarity, bench_knn,);
 
-criterion_group!(
-    text_processing,
-    bench_chunking,
-    bench_normalize,
-);
+criterion_group!(text_processing, bench_chunking, bench_normalize,);
 
 criterion_group!(
     quantization,
@@ -627,4 +635,11 @@ criterion_group!(
     bench_quantization_embed_builder,
 );
 
-criterion_main!(parsing, serialization, client, vectorops, text_processing, quantization);
+criterion_main!(
+    parsing,
+    serialization,
+    client,
+    vectorops,
+    text_processing,
+    quantization
+);

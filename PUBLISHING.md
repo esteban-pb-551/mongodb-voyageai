@@ -272,6 +272,9 @@ cargo test --all-features
 # Docs — no broken links or missing public items
 RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 
+# (powershell)
+$env:RUSTDOCFLAGS="-D warnings"; cargo doc --no-deps
+
 # Dry-run: catches metadata errors before uploading
 cargo publish --dry-run
 ```

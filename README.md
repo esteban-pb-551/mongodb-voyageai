@@ -12,7 +12,7 @@ Add `mongodb-voyageai` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mongodb-voyageai = "0.1.3"
+mongodb-voyageai = "0.1.4"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -90,6 +90,10 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
 Voyage AI provides contextualized chunk embeddings that maintain document context when embedding chunks. This is particularly useful for RAG applications where chunks need to preserve their relationship to the parent document.
 
+#### Pre-Chunked Documents
+
+When you have already split your documents into chunks:
+
 ```rust
 use mongodb_voyageai::Client;
 
@@ -111,7 +115,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
     let embed = client
         .contextualized_embed(&documents)
-        .model("voyage-context-3")
+        .model("voyage-context-4")
         .input_type("document")
         .send()
         .await?;
@@ -131,17 +135,65 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 }
 ```
 
+#### Auto-Chunking (Backend)
+
+Let Voyage AI automatically split your documents into optimally-sized chunks:
+
+```rust
+use mongodb_voyageai::Client;
+
+#[tokio::main]
+async fn main() -> Result<(), mongodb_voyageai::Error> {
+    let client = Client::from_env();
+
+    let document = "The Mediterranean diet emphasizes fish, olive oil, and \
+                    vegetables, believed to reduce chronic diseases.";
+
+    let result = client
+        .contextualized_embed(vec![vec![document]])
+        .model("voyage-context-4")
+        .input_type("document")
+        .enable_auto_chunking(true)       // let voyage-context-4 chunk the document
+        .chunk_size(512)                  // target chunk size in tokens (optional)
+        .chunk_overlap(64)                // overlap between adjacent chunks (optional)
+        .output_dimension(1024)           // Matryoshka dim: 2048 | 1024 | 512 | 256
+        .send()
+        .await?;
+
+    // One contextualized embedding per (auto-)chunk
+    let chunk_embeddings = result.results[0].embeddings();
+    
+    println!("Generated {} chunks", chunk_embeddings.len());
+    
+    // Inspect the auto-generated chunks
+    if let Some(chunk_texts) = &result.results[0].chunk_texts {
+        for (i, text) in chunk_texts.iter().enumerate() {
+            println!("Chunk {}: {}", i, text);
+        }
+    }
+
+    Ok(())
+}
+```
+
 #### Contextualized Embed Parameters
 
-| Parameter          | Type              | Default              | Description                            |
-|--------------------|-------------------|----------------------|----------------------------------------|
-| `inputs`           | `Vec<Vec<String>>`| *required*           | List of lists of texts to embed        |
-| `model`            | `Option<&str>`    | `"voyage-context-3"` | Model identifier                       |
-| `input_type`       | `Option<&str>`    | `None`               | `"query"` or `"document"`              |
-| `output_dimension` | `Option<u32>`     | `None`               | Reduce embedding dimensionality         |
-| `output_dtype`     | `Option<OutputDtype>` | `None` (float)   | Quantization type (int8, uint8, binary, ubinary) |
+| Parameter              | Type              | Default              | Description                            |
+|------------------------|-------------------|----------------------|----------------------------------------|
+| `inputs`               | `Vec<Vec<String>>`| *required*           | List of lists of texts to embed        |
+| `model`                | `Option<&str>`    | `"voyage-context-3"` | Model identifier (`voyage-context-4` recommended) |
+| `input_type`           | `Option<&str>`    | `None`               | `"query"` or `"document"`              |
+| `output_dimension`     | `Option<u32>`     | `None`               | Reduce embedding dimensionality         |
+| `output_dtype`         | `Option<OutputDtype>` | `None` (float)   | Quantization type (int8, uint8, binary, ubinary) |
+| `enable_auto_chunking` | `Option<bool>`    | `false`              | Let backend automatically chunk documents |
+| `chunk_size`           | `Option<u32>`     | `512`                | Target chunk size in tokens (max: 32,000) |
+| `chunk_overlap`        | `Option<u32>`     | `0`                  | Overlap between chunks in tokens       |
 
-**Note:** For queries, each inner list should contain a single query. For documents, each inner list typically contains chunks from a single document ordered by their position.
+**Note:** 
+- For queries, each inner list should contain a single query. 
+- For documents, each inner list typically contains chunks from a single document ordered by their position.
+- When `enable_auto_chunking=true`, provide full documents (one string per inner list) and the backend will split them into chunks.
+- `chunk_size` and `chunk_overlap` only apply when `enable_auto_chunking=true`.
 
 ### Quantization (Storage Optimization)
 
@@ -300,6 +352,7 @@ Pre-defined model constants are available in the `mongodb_voyageai::model` modul
 | `model::VOYAGE_3`                     | `voyage-3`                |
 | `model::VOYAGE_3_LITE`                | `voyage-3-lite`           |
 | `model::VOYAGE_3_LARGE`               | `voyage-3-large`          |
+| `model::VOYAGE_CONTEXT_4`             | `voyage-context-4`        |
 | `model::VOYAGE_CONTEXT_3`             | `voyage-context-3`        |
 | `model::VOYAGE_CODE_3`                | `voyage-code-3`           |
 | `model::VOYAGE_CODE_2`                | `voyage-code-2`           |

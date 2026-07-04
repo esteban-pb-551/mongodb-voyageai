@@ -71,8 +71,10 @@ impl ContextualizedEmbeddingsResult {
 pub struct ContextualizedEmbed {
     /// The model that produced the embeddings.
     pub model: String,
+
     /// Token usage for this request.
     pub usage: Usage,
+
     /// The results, one per input (query or document).
     pub results: Vec<ContextualizedEmbeddingsResult>,
 }
@@ -166,6 +168,8 @@ impl fmt::Display for ContextualizedEmbed {
 ///
 /// # Examples
 ///
+/// ## Pre-chunked documents
+///
 /// ```rust
 /// use mongodb_voyageai::context::ContextualizedEmbedInput;
 /// use mongodb_voyageai::OutputDtype;
@@ -175,31 +179,90 @@ impl fmt::Display for ContextualizedEmbed {
 ///         vec!["chunk 1".into(), "chunk 2".into()],
 ///         vec!["chunk 3".into()],
 ///     ],
-///     model: "voyage-context-3".into(),
+///     model: "voyage-context-4".into(),
 ///     input_type: Some("document".into()),
 ///     output_dimension: None,
 ///     output_dtype: None,
+///     enable_auto_chunking: None,
+///     chunk_size: None,
+///     chunk_overlap: None,
 /// };
 ///
 /// let json = serde_json::to_value(&input).unwrap();
-/// assert_eq!(json["model"], "voyage-context-3");
+/// assert_eq!(json["model"], "voyage-context-4");
 /// assert_eq!(json["input_type"], "document");
+/// ```
+///
+/// ## Auto-chunking with backend
+///
+/// ```rust
+/// use mongodb_voyageai::context::ContextualizedEmbedInput;
+///
+/// let input = ContextualizedEmbedInput {
+///     inputs: vec![
+///         vec!["This is a full document that will be chunked automatically.".into()],
+///     ],
+///     model: "voyage-context-4".into(),
+///     input_type: Some("document".into()),
+///     output_dimension: None,
+///     output_dtype: None,
+///     enable_auto_chunking: Some(true),
+///     chunk_size: Some(512),
+///     chunk_overlap: Some(50),
+/// };
+///
+/// let json = serde_json::to_value(&input).unwrap();
+/// assert_eq!(json["enable_auto_chunking"], true);
+/// assert_eq!(json["chunk_size"], 512);
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct ContextualizedEmbedInput {
     /// A list of lists, where each inner list contains texts to be vectorized together.
     pub inputs: Vec<Vec<String>>,
+
     /// The embedding model to use.
     pub model: String,
+
     /// Optional input type (`"query"` or `"document"`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_type: Option<String>,
+
     /// Reduce the embedding to this many dimensions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dimension: Option<u32>,
+
     /// Output data type for quantization (float, int8, uint8, binary, ubinary).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dtype: Option<crate::output_dtype::OutputDtype>,
+
+    /// Whether to automatically chunk each input document on the backend.
+    ///
+    /// When `true`, inputs must be a flat `Vec<Vec<String>>` where each inner vector
+    /// contains a single full-document string, and `input_type` must be `"document"`.
+    ///
+    /// Cannot be combined with client-side chunking.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub enable_auto_chunking: Option<bool>,
+
+    /// Target chunk size in tokens when `enable_auto_chunking` is `true`.
+    ///
+    /// If omitted, the server defaults to 512 tokens.
+    /// Must not exceed 32,000 tokens (per chunk context window).
+    /// The actual chunk size may be less than requested but will never exceed it.
+    ///
+    /// Only valid when `enable_auto_chunking` is `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk_size: Option<u32>,
+
+    /// Overlap between chunks in tokens when `enable_auto_chunking` is `true`.
+    ///
+    /// Must be smaller than `chunk_size`. Defaults to 0 if omitted.
+    /// Overlapping tokens are billed as input tokens.
+    /// The actual overlap may be less than requested but will never exceed it.
+    ///
+    /// Only valid when `enable_auto_chunking` is `true`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chunk_overlap: Option<u32>,
 }
 
 #[cfg(test)]

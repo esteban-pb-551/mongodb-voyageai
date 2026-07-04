@@ -1227,6 +1227,9 @@ pub struct ContextualizedEmbedBuilder<'a> {
     input_type: Option<&'a str>,
     output_dimension: Option<u32>,
     output_dtype: Option<OutputDtype>,
+    enable_auto_chunking: Option<bool>,
+    chunk_size: Option<u32>,
+    chunk_overlap: Option<u32>,
 }
 
 impl<'a> ContextualizedEmbedBuilder<'a> {
@@ -1238,6 +1241,9 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
             input_type: None,
             output_dimension: None,
             output_dtype: None,
+            enable_auto_chunking: None,
+            chunk_size: None,
+            chunk_overlap: None,
         }
     }
 
@@ -1348,6 +1354,97 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
         self
     }
 
+    /// Enables automatic chunking on the backend.
+    ///
+    /// When `true`, inputs must be full documents (each inner vector contains one string),
+    /// and `input_type` must be set to `"document"`.
+    ///
+    /// Cannot be used with client-side chunking. Use `chunk_size` and `chunk_overlap`
+    /// to control chunking behavior.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use mongodb_voyageai::Client;
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), mongodb_voyageai::Error> {
+    /// # let client = Client::with_api_key("pa-...")?;
+    /// let embed = client
+    ///     .contextualized_embed(vec![vec!["This is a full document to chunk."]])
+    ///     .model("voyage-context-4")
+    ///     .input_type("document")
+    ///     .enable_auto_chunking(true)
+    ///     .chunk_size(512)
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn enable_auto_chunking(mut self, enable: bool) -> Self {
+        self.enable_auto_chunking = Some(enable);
+        self
+    }
+
+    /// Sets the target chunk size in tokens when auto-chunking is enabled.
+    ///
+    /// Defaults to 512 if omitted. Must not exceed 32,000 tokens (per chunk context window).
+    /// The actual chunk size may be less than requested but will never exceed it.
+    ///
+    /// Only valid when `enable_auto_chunking` is `true`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use mongodb_voyageai::Client;
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), mongodb_voyageai::Error> {
+    /// # let client = Client::with_api_key("pa-...")?;
+    /// let embed = client
+    ///     .contextualized_embed(vec![vec!["Long document text..."]])
+    ///     .input_type("document")
+    ///     .enable_auto_chunking(true)
+    ///     .chunk_size(1024)
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn chunk_size(mut self, size: u32) -> Self {
+        self.chunk_size = Some(size);
+        self
+    }
+
+    /// Sets the overlap between chunks in tokens when auto-chunking is enabled.
+    ///
+    /// Must be smaller than `chunk_size`. Defaults to 0 if omitted.
+    /// Overlapping tokens are billed as input tokens.
+    /// The actual overlap may be less than requested but will never exceed it.
+    ///
+    /// Only valid when `enable_auto_chunking` is `true`.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use mongodb_voyageai::Client;
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), mongodb_voyageai::Error> {
+    /// # let client = Client::with_api_key("pa-...")?;
+    /// let embed = client
+    ///     .contextualized_embed(vec![vec!["Document text..."]])
+    ///     .input_type("document")
+    ///     .enable_auto_chunking(true)
+    ///     .chunk_size(512)
+    ///     .chunk_overlap(50)
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn chunk_overlap(mut self, overlap: u32) -> Self {
+        self.chunk_overlap = Some(overlap);
+        self
+    }
+
     /// Sends the contextualized embedding request and returns the result.
     ///
     /// # Errors
@@ -1378,6 +1475,9 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
             input_type: self.input_type.map(|s| s.to_string()),
             output_dimension: self.output_dimension,
             output_dtype: self.output_dtype,
+            enable_auto_chunking: self.enable_auto_chunking,
+            chunk_size: self.chunk_size,
+            chunk_overlap: self.chunk_overlap,
         };
 
         let url = format!(

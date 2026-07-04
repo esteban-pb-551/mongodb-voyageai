@@ -40,6 +40,8 @@ pub const VOYAGE_3_LARGE: &str = "voyage-3-large";
 pub const VOYAGE_3_LITE: &str = "voyage-3-lite";
 
 // --- Context-aware ---
+/// Voyage Context 4 — latest contextual chunk embeddings (best for RAG).
+pub const VOYAGE_CONTEXT_4: &str = "voyage-context-4";
 /// Voyage Context 3 — contextual chunk embeddings (better RAG retrieval).
 pub const VOYAGE_CONTEXT_3: &str = "voyage-context-3";
 
@@ -119,6 +121,8 @@ mod tests {
         assert_eq!(VOYAGE_3, "voyage-3");
         assert_eq!(VOYAGE_3_LARGE, "voyage-3-large");
         assert_eq!(VOYAGE_3_LITE, "voyage-3-lite");
+        assert_eq!(VOYAGE_CONTEXT_4, "voyage-context-4");
+        assert_eq!(VOYAGE_CONTEXT_3, "voyage-context-3");
         assert_eq!(VOYAGE_FINANCE_2, "voyage-finance-2");
         assert_eq!(VOYAGE_MULTILINGUAL_2, "voyage-multilingual-2");
         assert_eq!(VOYAGE_LAW_2, "voyage-law-2");

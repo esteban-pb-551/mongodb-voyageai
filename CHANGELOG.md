@@ -5,6 +5,45 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-07-04
+
+### Added
+
+- **Auto-Chunking Support for Contextualized Embeddings**: New support for backend-side automatic chunking
+  - `enable_auto_chunking()` method on `ContextualizedEmbedBuilder` to enable server-side chunking
+  - `chunk_size()` method to set target chunk size in tokens (default: 512, max: 32,000)
+  - `chunk_overlap()` method to set overlap between chunks in tokens (default: 0)
+  - Three new fields in `ContextualizedEmbedInput`:
+    - `enable_auto_chunking: Option<bool>`: Enable automatic chunking on backend
+    - `chunk_size: Option<u32>`: Target chunk size in tokens
+    - `chunk_overlap: Option<u32>`: Overlap between chunks in tokens
+  - Full validation rules and constraints documented in-code:
+    - `chunk_overlap` must be smaller than `chunk_size`
+    - Auto-chunking requires `input_type="document"`
+    - Cannot be combined with client-side `chunk_fn`
+    - Maximum 1,000 inputs, 120K total tokens, 16K total chunks per request
+
+### Changed
+
+- Updated examples to use latest `voyage-context-4` model
+- Enhanced `examples/contextualized-embeddings.rs` with new Example 3 demonstrating auto-chunking:
+  - Full document text input
+  - Backend-generated chunks with configurable size and overlap
+  - Inspection of returned `chunk_texts`
+- Improved documentation throughout `context.rs` and `client.rs`:
+  - Comprehensive doc comments for all new methods
+  - Usage examples for each configuration option
+  - Clear explanation of constraints and billing implications
+
+### Documentation
+
+- All new methods include detailed rustdoc with examples
+- Added usage constraints and validation rules to `ContextualizedEmbedInput` documentation
+- Clarified that overlapping tokens are billed as regular input tokens
+- Updated builder pattern documentation with auto-chunking workflow
+
+[0.1.4]: https://github.com/esteban-pb-551/mongodb-voyageai/releases/tag/v0.1.4
+
 ## [0.1.3] - 2026-04-04
 
 ### Changed
