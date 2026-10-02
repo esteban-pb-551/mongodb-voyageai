@@ -5,6 +5,29 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-10-02
+
+### Added
+
+- **Voyage Code 4 model support**: New `model::VOYAGE_CODE_4` constant for best-in-class code retrieval
+  - Supports agentic and traditional code search
+  - Dimensions: 2048, 1024, 512, 256 (Matryoshka) with quantization support
+  - Outperforms voyage-code-3 by 27.54% on agentic benchmarks
+- **Rerank 3 model support**: New `rerank-3` and `rerank-3-lite` model constants
+  - `model::RERANK_3`: Best-in-class reranker with +3.35% improvement on long documents and +2.17% on code retrieval vs rerank-2.5
+  - `model::RERANK_3_LITE`: Faster, cheaper variant with +1.86% long-document improvement
+  - Both models support 32K context length, instruction-following, and are drop-in replacements for rerank-2.5
+
+### Changed
+
+- **Default rerank model updated from `rerank-2.5` to `rerank-3`**: `model::RERANK` alias now points to `RERANK_3`
+- **Default contextualized embedding model updated from `voyage-context-3` to `voyage-context-4`**: `ContextualizedEmbedBuilder` now defaults to `voyage-context-4` (2.08% better retrieval, 33% cheaper)
+- Updated `examples/rerank-documents.rs` to use `model::RERANK_3_LITE` for the lite model example
+- Updated token limit documentation in `RerankInput` and `RerankBuilder` to include rerank-3 models
+- Updated README.md reranking model table and model limits with rerank-3/rerank-3-lite entries
+
+[0.1.5]: https://github.com/esteban-pb-551/mongodb-voyageai/releases/tag/v0.1.5
+
 ## [0.1.4] - 2026-07-04
 
 ### Added
@@ -203,7 +226,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pre-defined model constants in `mongodb_voyageai::model`
   - Embedding: `VOYAGE` (voyage-3.5), `VOYAGE_LITE`, `VOYAGE_3`, `VOYAGE_3_LARGE`, `VOYAGE_3_LITE`, `VOYAGE_FINANCE`, `VOYAGE_MULTILINGUAL`, `VOYAGE_LAW`, `VOYAGE_CODE`
   - Reranking: `RERANK` (rerank-2), `RERANK_LITE`
-- Configuration from environment variables (`VOYAGEAI_API_KEY`, `VOYAGEAI_HOST`, `VOYAGEAI_VERSION`)
+- Configuration from environment variables (`VOYAGE_API_KEY`, `VOYAGEAI_HOST`, `VOYAGEAI_VERSION`)
 - Optional request timeout via `Config.timeout`
 - API key masking in `Debug` output
 - Typed error handling (`Error::MissingApiKey`, `Error::RequestError`, `Error::Http`, `Error::Json`)

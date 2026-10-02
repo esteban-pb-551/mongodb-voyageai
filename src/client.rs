@@ -25,8 +25,8 @@ use crate::rerank::Rerank;
 /// ```
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    /// No API key was provided and `VOYAGEAI_API_KEY` is not set.
-    #[error("api_key is required or ENV['VOYAGEAI_API_KEY'] must be present")]
+    /// No API key was provided and `VOYAGE_API_KEY` is not set.
+    #[error("api_key is required or ENV['VOYAGE_API_KEY'] must be present")]
     MissingApiKey,
     /// The API returned a non-2xx HTTP status.
     #[error("request error: status={status} body={body}")]
@@ -316,17 +316,19 @@ pub struct EmbedInput {
 ///
 /// - Maximum documents: 1,000
 /// - Query token limits:
+///   - rerank-3/3-lite: 8,000 tokens
 ///   - rerank-2.5/2.5-lite: 8,000 tokens
 ///   - rerank-2: 4,000 tokens
 ///   - rerank-2-lite/rerank-1: 2,000 tokens
 ///   - rerank-lite-1: 1,000 tokens
 /// - Query + Document token limits:
+///   - rerank-3/3-lite: 32,000 tokens
 ///   - rerank-2.5/2.5-lite: 32,000 tokens
 ///   - rerank-2: 16,000 tokens
 ///   - rerank-2-lite/rerank-1: 8,000 tokens
 ///   - rerank-lite-1: 4,000 tokens
 /// - Total tokens (query tokens × num documents + sum of all document tokens):
-///   - rerank-2.5/2.5-lite/rerank-2/rerank-2-lite: 600K
+///   - rerank-3/3-lite/rerank-2.5/2.5-lite/rerank-2/rerank-2-lite: 600K
 ///   - rerank-1/rerank-lite-1: 300K
 ///
 /// # Examples
@@ -337,7 +339,7 @@ pub struct EmbedInput {
 /// let input = RerankInput {
 ///     query: "search query".into(),
 ///     documents: vec!["doc A".into(), "doc B".into()],
-///     model: "rerank-2.5".into(),
+///     model: "rerank-3".into(),
 ///     top_k: Some(1),
 ///     truncation: None,  // Defaults to true on API side
 /// };
@@ -507,7 +509,7 @@ impl Client {
     ///
     /// # Errors
     ///
-    /// Returns [`Error::MissingApiKey`] if `VOYAGEAI_API_KEY` is not set.
+    /// Returns [`Error::MissingApiKey`] if `VOYAGE_API_KEY` is not set.
     ///
     /// # Examples
     ///
@@ -528,7 +530,7 @@ impl Client {
     ///
     /// # Panics
     ///
-    /// Panics if `VOYAGEAI_API_KEY` environment variable is not set.
+    /// Panics if `VOYAGE_API_KEY` environment variable is not set.
     ///
     /// # Examples
     ///
@@ -538,7 +540,7 @@ impl Client {
     /// let client = Client::from_env();
     /// ```
     pub fn from_env() -> Self {
-        Self::try_from_env().expect("Failed to create client: ensure VOYAGEAI_API_KEY is set")
+        Self::try_from_env().expect("Failed to create client: ensure VOYAGE_API_KEY is set")
     }
 
     /// Creates an [`EmbedBuilder`] for the given input texts.
@@ -697,7 +699,7 @@ impl Client {
     /// ];
     /// let embed = client
     ///     .contextualized_embed(&chunks)
-    ///     .model("voyage-context-3")
+    ///     .model("voyage-context-4")
     ///     .input_type("document")
     ///     .send()
     ///     .await?;
@@ -1043,7 +1045,7 @@ impl<'a> RerankBuilder<'a> {
 
     /// Overrides the reranking model.
     ///
-    /// Defaults to [`model::RERANK`] when not set.
+    /// Defaults to [`model::RERANK`] (`rerank-3`) when not set.
     ///
     /// # Examples
     ///
@@ -1054,7 +1056,7 @@ impl<'a> RerankBuilder<'a> {
     /// # let client = Client::with_api_key("pa-...")?;
     /// let rerank = client
     ///     .rerank("query", "doc")
-    ///     .model(model::RERANK)
+    ///     .model(model::RERANK_3)
     ///     .send()
     ///     .await?;
     /// # Ok(())
@@ -1103,9 +1105,9 @@ impl<'a> RerankBuilder<'a> {
     ///
     /// # Token Limits
     ///
-    /// - Query: 8,000 tokens (rerank-2.5/2.5-lite), 4,000 (rerank-2),
+    /// - Query: 8,000 tokens (rerank-3/3-lite/rerank-2.5/2.5-lite), 4,000 (rerank-2),
     ///   2,000 (rerank-2-lite/rerank-1), 1,000 (rerank-lite-1)
-    /// - Query + Document: 32,000 tokens (rerank-2.5/2.5-lite),
+    /// - Query + Document: 32,000 tokens (rerank-3/3-lite/rerank-2.5/2.5-lite),
     ///   16,000 (rerank-2), 8,000 (rerank-2-lite/rerank-1), 4,000 (rerank-lite-1)
     ///
     /// # Examples
@@ -1209,7 +1211,7 @@ impl<'a> RerankBuilder<'a> {
 /// ];
 /// let embed = client
 ///     .contextualized_embed(chunks)
-///     .model("voyage-context-3")
+///     .model("voyage-context-4")
 ///     .input_type("document")
 ///     .output_dimension(512)
 ///     .output_dtype(OutputDtype::Int8)
@@ -1237,7 +1239,7 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
         Self {
             client,
             inputs,
-            model: "voyage-context-3",
+            model: "voyage-context-4",
             input_type: None,
             output_dimension: None,
             output_dtype: None,
@@ -1249,7 +1251,7 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
 
     /// Overrides the contextualized embedding model.
     ///
-    /// Defaults to `"voyage-context-3"` when not set.
+    /// Defaults to `"voyage-context-4"` when not set.
     ///
     /// # Examples
     ///
@@ -1260,7 +1262,7 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
     /// # let client = Client::with_api_key("pa-...")?;
     /// let embed = client
     ///     .contextualized_embed(vec![vec!["text"]])
-    ///     .model("voyage-context-3")
+    ///     .model("voyage-context-4")
     ///     .send()
     ///     .await?;
     /// # Ok(())
@@ -1307,7 +1309,7 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
 
     /// Reduces the output embedding to the given number of dimensions.
     ///
-    /// voyage-context-3 supports: 2048, 1024 (default), 512, and 256.
+    /// voyage-context-4 supports: 2048, 1024 (default), 512, and 256.
     ///
     /// # Examples
     ///
@@ -1574,7 +1576,7 @@ mod tests {
     fn error_missing_api_key_display() {
         let msg = format!("{}", Error::MissingApiKey);
         assert!(msg.contains("api_key is required"));
-        assert!(msg.contains("VOYAGEAI_API_KEY"));
+        assert!(msg.contains("VOYAGE_API_KEY"));
     }
 
     #[test]

@@ -30,7 +30,7 @@ use mongodb_voyageai::{Client, OutputDtype, model};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads VOYAGEAI_API_KEY from the environment
+    // Reads VOYAGE_API_KEY from the environment
     let client = Client::from_env();
 
     let texts = vec![

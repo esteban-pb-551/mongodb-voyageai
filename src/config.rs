@@ -15,7 +15,7 @@ const DEFAULT_VERSION: &str = "v1";
 ///
 /// | Variable           | Field     | Fallback                    |
 /// |--------------------|-----------|-----------------------------|
-/// | `VOYAGEAI_API_KEY` | `api_key` | `None`                      |
+/// | `VOYAGE_API_KEY` | `api_key` | `None`                      |
 /// | `VOYAGEAI_HOST`    | `host`    | `https://api.voyageai.com`  |
 /// | `VOYAGEAI_VERSION` | `version` | `v1`                        |
 ///
@@ -46,7 +46,7 @@ const DEFAULT_VERSION: &str = "v1";
 /// ```
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// API key for authentication. Defaults to `VOYAGEAI_API_KEY` env var.
+    /// API key for authentication. Defaults to `VOYAGE_API_KEY` env var.
     pub api_key: Option<String>,
     /// Base URL of the API. Defaults to `https://api.voyageai.com`.
     pub host: String,
@@ -59,7 +59,7 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            api_key: env::var("VOYAGEAI_API_KEY").ok(),
+            api_key: env::var("VOYAGE_API_KEY").ok(),
             host: env::var("VOYAGEAI_HOST").unwrap_or_else(|_| DEFAULT_HOST.to_string()),
             version: env::var("VOYAGEAI_VERSION").unwrap_or_else(|_| DEFAULT_VERSION.to_string()),
             timeout: None,

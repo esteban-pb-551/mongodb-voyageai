@@ -18,7 +18,7 @@ use mongodb_voyageai::{Client, model};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads VOYAGEAI_API_KEY from the environment
+    // Reads VOYAGE_API_KEY from the environment
     let client = Client::try_from_env().unwrap_or_else(|e| {
         eprintln!("Error: {}", e);
         std::process::exit(1);
@@ -79,13 +79,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ── Example 3: lite model ─────────────────────────────────────────────────
-    // `model::RERANK_2_5_LITE` is a smaller, faster variant that trades a small
+    // `model::RERANK_3_LITE` is a smaller, faster variant that trades a small
     // amount of accuracy for lower latency and cost. A good choice when reranking
     // large candidate sets or in latency-sensitive pipelines.
-    println!("\n=== Using rerank-2.5-lite ===");
+    println!("\n=== Using rerank-3-lite ===");
     let lite = client
         .rerank(query, &documents)
-        .model(model::RERANK_2_5_LITE)
+        .model(model::RERANK_3_LITE)
         .top_k(3)
         .send()
         .await?;

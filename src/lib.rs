@@ -10,7 +10,7 @@
 //!
 //! # #[tokio::main]
 //! # async fn main() -> Result<(), mongodb_voyageai::Error> {
-//! // Reads VOYAGEAI_API_KEY from the environment
+//! // Reads VOYAGE_API_KEY from the environment
 //! let client = Client::from_env();
 //!
 //! let embed = client
@@ -107,7 +107,7 @@
 //! # let client = Client::with_api_key("pa-...").unwrap();
 //! match client.embed(vec!["hello"]).send().await {
 //!     Ok(embed) => println!("{} embeddings", embed.embeddings.len()),
-//!     Err(Error::MissingApiKey) => eprintln!("set VOYAGEAI_API_KEY"),
+//!     Err(Error::MissingApiKey) => eprintln!("set VOYAGE_API_KEY"),
 //!     Err(Error::RequestError { status, body }) => eprintln!("HTTP {status}: {body}"),
 //!     Err(Error::Http(e)) => eprintln!("network: {e}"),
 //!     Err(Error::Json(e)) => eprintln!("parse: {e}"),

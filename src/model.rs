@@ -12,7 +12,7 @@
 //! assert_eq!(model::VOYAGE, "voyage-4");
 //!
 //! // Default reranking model
-//! assert_eq!(model::RERANK, "rerank-2.5");
+//! assert_eq!(model::RERANK, "rerank-3");
 //!
 //! // Use a specialised model
 //! assert_eq!(model::VOYAGE_CODE_3, "voyage-code-3");
@@ -52,9 +52,11 @@ pub const VOYAGE_MULTIMODAL_3: &str = "voyage-multimodal-3";
 pub const VOYAGE_MULTIMODAL_3_5: &str = "voyage-multimodal-3.5";
 
 // --- Domain-specific models ---
-/// Voyage Code 3 — optimized for code retrieval.
+/// Voyage Code 4 — best-in-class code retrieval, supports agentic and traditional search.
+pub const VOYAGE_CODE_4: &str = "voyage-code-4";
+/// Voyage Code 3 — previous-gen code retrieval model.
 pub const VOYAGE_CODE_3: &str = "voyage-code-3";
-/// Voyage Code 2 — previous generation code model.
+/// Voyage Code 2 — legacy code model.
 pub const VOYAGE_CODE_2: &str = "voyage-code-2";
 
 /// Voyage Finance 2 — optimized for financial text.
@@ -84,7 +86,12 @@ pub const VOYAGE_01: &str = "voyage-01";
 
 // ── Reranking models ────────────────────────────────────────────────
 
-/// Rerank 2.5 — latest high-quality reranker.
+/// Rerank 3 — best-in-class reranker with improved long-document and code retrieval.
+pub const RERANK_3: &str = "rerank-3";
+/// Rerank 3 Lite — faster, cheaper variant with strong accuracy.
+pub const RERANK_3_LITE: &str = "rerank-3-lite";
+
+/// Rerank 2.5 — previous-gen high-quality reranker.
 pub const RERANK_2_5: &str = "rerank-2.5";
 /// Rerank 2.5 Lite — faster, cheaper version.
 pub const RERANK_2_5_LITE: &str = "rerank-2.5-lite";
@@ -103,8 +110,8 @@ pub const RERANK_1_LITE: &str = "rerank-lite-1";
 
 /// Default embedding model (currently [`VOYAGE_4`]).
 pub const VOYAGE: &str = VOYAGE_4;
-/// Default reranking model (currently [`RERANK_2_5`]).
-pub const RERANK: &str = RERANK_2_5;
+/// Default reranking model (currently [`RERANK_3`]).
+pub const RERANK: &str = RERANK_3;
 
 #[cfg(test)]
 mod tests {
@@ -126,18 +133,21 @@ mod tests {
         assert_eq!(VOYAGE_FINANCE_2, "voyage-finance-2");
         assert_eq!(VOYAGE_MULTILINGUAL_2, "voyage-multilingual-2");
         assert_eq!(VOYAGE_LAW_2, "voyage-law-2");
+        assert_eq!(VOYAGE_CODE_4, "voyage-code-4");
         assert_eq!(VOYAGE_CODE_3, "voyage-code-3");
         assert_eq!(VOYAGE_CODE_2, "voyage-code-2");
     }
 
     #[test]
     fn rerank_constants() {
-        assert_eq!(RERANK, "rerank-2.5");
+        assert_eq!(RERANK, "rerank-3");
+        assert_eq!(RERANK_3, "rerank-3");
+        assert_eq!(RERANK_3_LITE, "rerank-3-lite");
     }
 
     #[test]
     fn aliases_match_versioned() {
         assert_eq!(VOYAGE, VOYAGE_4);
-        assert_eq!(RERANK, RERANK_2_5);
+        assert_eq!(RERANK, RERANK_3);
     }
 }

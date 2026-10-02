@@ -12,7 +12,7 @@ Add `mongodb-voyageai` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mongodb-voyageai = "0.1.4"
+mongodb-voyageai = "0.1.5"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -25,7 +25,7 @@ use mongodb_voyageai::{Client, model};
 
 #[tokio::main]
 async fn main() -> Result<(), mongodb_voyageai::Error> {
-    // Reads VOYAGEAI_API_KEY from the environment by default
+    // Reads VOYAGE_API_KEY from the environment by default
     let client = Client::from_env();
 
     // Generate an embedding
@@ -50,7 +50,7 @@ use mongodb_voyageai::Client;
 
 #[tokio::main]
 async fn main() -> Result<(), mongodb_voyageai::Error> {
-    // Reads VOYAGEAI_API_KEY from the environment by default
+    // Reads VOYAGE_API_KEY from the environment by default
     let client = Client::from_env();
 
     let input = vec![
@@ -181,7 +181,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 | Parameter              | Type              | Default              | Description                            |
 |------------------------|-------------------|----------------------|----------------------------------------|
 | `inputs`               | `Vec<Vec<String>>`| *required*           | List of lists of texts to embed        |
-| `model`                | `Option<&str>`    | `"voyage-context-3"` | Model identifier (`voyage-context-4` recommended) |
+| `model`                | `Option<&str>`    | `"voyage-context-4"` | Model identifier                                  |
 | `input_type`           | `Option<&str>`    | `None`               | `"query"` or `"document"`              |
 | `output_dimension`     | `Option<u32>`     | `None`               | Reduce embedding dimensionality         |
 | `output_dtype`         | `Option<OutputDtype>` | `None` (float)   | Quantization type (int8, uint8, binary, ubinary) |
@@ -204,7 +204,7 @@ use mongodb_voyageai::{Client, model, OutputDtype};
 
 #[tokio::main]
 async fn main() -> Result<(), mongodb_voyageai::Error> {
-    // Reads VOYAGEAI_API_KEY from the environment by default
+    // Reads VOYAGE_API_KEY from the environment by default
     let client = Client::from_env();
 
     // 4× storage reduction with minimal quality loss
@@ -252,7 +252,7 @@ use mongodb_voyageai::Client;
 
 #[tokio::main]
 async fn main() -> Result<(), mongodb_voyageai::Error> {
-    // Reads VOYAGEAI_API_KEY from the environment by default
+    // Reads VOYAGE_API_KEY from the environment by default
     let client = Client::from_env();
 
     let query = "Who should I call if my pipes are leaking?";
@@ -294,7 +294,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 |-----------------|-----------------|----------------|--------------------------------------|
 | `query`         | `&str`          | *required*     | The search query                     |
 | `documents`     | `Vec<String>`   | *required*     | Documents to rerank (max 1,000)      |
-| `model`         | `Option<&str>`  | `"rerank-2.5"` | Model identifier                     |
+| `model`         | `Option<&str>`  | `"rerank-3"`   | Model identifier                     |
 | `top_k`         | `Option<u32>`   | `None`         | Return only the top K results        |
 | `truncation`    | `Option<bool>`  | `true` (API)   | Truncate inputs exceeding context    |
 
@@ -302,6 +302,8 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
 | Model           | Context Length | Query Tokens | Query+Doc Tokens | Total Tokens |
 |-----------------|----------------|--------------|------------------|--------------|
+| rerank-3        | 32,000         | 8,000        | 32,000           | 600K         |
+| rerank-3-lite   | 32,000         | 8,000        | 32,000           | 600K         |
 | rerank-2.5      | 32,000         | 8,000        | 32,000           | 600K         |
 | rerank-2.5-lite | 32,000         | 8,000        | 32,000           | 600K         |
 | rerank-2        | 16,000         | 4,000        | 16,000           | 600K         |
@@ -320,7 +322,7 @@ use std::time::Duration;
 use mongodb_voyageai::{Client, Config};
 
 let config = Config {
-    api_key: Some("pa-...".into()),                   // or VOYAGEAI_API_KEY
+    api_key: Some("pa-...".into()),                   // or VOYAGE_API_KEY
     host: "https://api.voyageai.com".into(),           // or VOYAGEAI_HOST
     version: "v1".into(),                              // or VOYAGEAI_VERSION
     timeout: Some(Duration::from_secs(15)),
@@ -331,7 +333,7 @@ let client = Client::new(&config).unwrap();
 
 | Field      | Env Variable        | Default                         |
 |------------|---------------------|---------------------------------|
-| `api_key`  | `VOYAGEAI_API_KEY`  | `None`                          |
+| `api_key`  | `VOYAGE_API_KEY`  | `None`                          |
 | `host`     | `VOYAGEAI_HOST`     | `https://api.voyageai.com`      |
 | `version`  | `VOYAGEAI_VERSION`  | `v1`                            |
 | `timeout`  | —                   | `None`                          |
@@ -354,6 +356,7 @@ Pre-defined model constants are available in the `mongodb_voyageai::model` modul
 | `model::VOYAGE_3_LARGE`               | `voyage-3-large`          |
 | `model::VOYAGE_CONTEXT_4`             | `voyage-context-4`        |
 | `model::VOYAGE_CONTEXT_3`             | `voyage-context-3`        |
+| `model::VOYAGE_CODE_4`                | `voyage-code-4`           |
 | `model::VOYAGE_CODE_3`                | `voyage-code-3`           |
 | `model::VOYAGE_CODE_2`                | `voyage-code-2`           |
 | `model::VOYAGE_FINANCE_2`             | `voyage-finance-2`        |
@@ -373,14 +376,16 @@ Pre-defined model constants are available in the `mongodb_voyageai::model` modul
 
 | Constant                         | Value                   |
 |----------------------------------|-------------------------|
-| `model::RERANK_2_5` (default)    | `rerank-2.5`            |
+| `model::RERANK_3` (default)      | `rerank-3`              |
+| `model::RERANK_3_LITE`           | `rerank-3-lite`         |
+| `model::RERANK_2_5`              | `rerank-2.5`            |
 | `model::RERANK_2_5_LITE`         | `rerank-2.5-lite`       |
 | `model::RERANK_2`                | `rerank-2`              |
 | `model::RERANK_2_LITE`           | `rerank-2-lite`         |
 | `model::RERANK_1`                | `rerank-1`              |
 | `model::RERANK_1_LITE`           | `rerank-lite-1`         |
 
-**Recommended:** Use `rerank-2.5` for best quality or `rerank-2.5-lite` for balanced latency/quality. Both support 32K context length and instruction-following.
+**Recommended:** Use `rerank-3` for best quality or `rerank-3-lite` for balanced latency/quality. Both support 32K context length, instruction-following, and improved long-document and code retrieval over previous generations.
 
 ## Note for Linux Installation
 
@@ -423,7 +428,7 @@ use mongodb_voyageai::Error;
 
 match client.embed("hello").send().await {
     Ok(embed) => println!("Got {} embeddings", embed.embeddings.len()),
-    Err(Error::MissingApiKey) => eprintln!("Set VOYAGEAI_API_KEY"),
+    Err(Error::MissingApiKey) => eprintln!("Set VOYAGE_API_KEY"),
     Err(Error::RequestError { status, body }) => eprintln!("HTTP {status}: {body}"),
     Err(Error::Http(e)) => eprintln!("Network error: {e}"),
     Err(Error::Json(e)) => eprintln!("Parse error: {e}"),
@@ -432,17 +437,17 @@ match client.embed("hello").send().await {
 
 | Variant        | Description                                      |
 |----------------|--------------------------------------------------|
-| `MissingApiKey`| No API key provided and `VOYAGEAI_API_KEY` unset |
+| `MissingApiKey`| No API key provided and `VOYAGE_API_KEY` unset |
 | `RequestError` | Non-2xx HTTP response (includes status and body) |
 | `Http`         | Network / connection level error (from `reqwest`) |
 | `Json`         | JSON serialization / deserialization error        |
 
 ## Examples
 
-Ten runnable examples are included in the [examples/](examples/) directory. Each one requires a valid API key:
+Eleven runnable examples are included in the [examples/](examples/) directory. Each one requires a valid API key:
 
 ```bash
-export VOYAGEAI_API_KEY="pa-..."
+export VOYAGE_API_KEY="pa-..."
 ```
 
 ### Contextualized Embeddings
@@ -505,6 +510,14 @@ Production-ready RAG pipeline using int8 quantization for 4× storage reduction.
 
 ```bash
 cargo run --example rag-with-quantization
+```
+
+### Code Search
+
+Demonstrates traditional and agentic code search using `voyage-code-4`, Voyage AI's best model for code retrieval.
+
+```bash
+cargo run --example code-search
 ```
 
 ### Asymmetric Retrieval

@@ -12,7 +12,7 @@ use mongodb_voyageai::{Client, OutputDtype};
 
 #[tokio::main]
 async fn main() -> Result<(), mongodb_voyageai::Error> {
-    // Create client from environment variable VOYAGEAI_API_KEY
+    // Create client from environment variable VOYAGE_API_KEY
     let client = Client::from_env();
 
     // Example 1: Document chunks with context

@@ -78,7 +78,7 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Reads VOYAGEAI_API_KEY from the environment
+    // Reads VOYAGE_API_KEY from the environment
     let client = Client::try_from_env().unwrap_or_else(|e| {
         eprintln!("Error: {}", e);
         std::process::exit(1);

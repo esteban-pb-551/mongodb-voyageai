@@ -52,7 +52,7 @@ We follow [coordinated vulnerability disclosure](https://en.wikipedia.org/wiki/C
 |------------------------|-------------|-------|
 | VoyageAI API responses | External    | Parsed with `serde_json`; malformed JSON returns an error, never panics |
 | User-provided input    | Caller      | Text inputs and API keys are passed through without sanitization (by design) |
-| Environment variables  | Local       | `VOYAGEAI_API_KEY`, `VOYAGEAI_HOST`, `VOYAGEAI_VERSION` are read at config time |
+| Environment variables  | Local       | `VOYAGE_API_KEY`, `VOYAGEAI_HOST`, `VOYAGEAI_VERSION` are read at config time |
 
 ### API Key Handling
 
