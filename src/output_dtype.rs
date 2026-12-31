@@ -11,13 +11,17 @@ use serde::Serialize;
 ///
 /// For a 512-dimensional embedding:
 ///
-/// | Type     | Bytes per vector | Compression vs float |
-/// |----------|------------------|----------------------|
-/// | `Float`  | 2048 (512 × 4)   | 1×                   |
-/// | `Int8`   | 512 (512 × 1)    | 4×                   |
-/// | `Uint8`  | 512 (512 × 1)    | 4×                   |
-/// | `Binary` | 64 (512 ÷ 8)     | 32×                  |
-/// | `Ubinary`| 64 (512 ÷ 8)     | 32×                  |
+/// | Type     | Bytes per vector | Compression vs float | `embedding.len()` |
+/// |----------|------------------|----------------------|-------------------|
+/// | `Float`  | 2048 (512 × 4)   | 1×                   | 512               |
+/// | `Int8`   | 512 (512 × 1)    | 4×                   | 512               |
+/// | `Uint8`  | 512 (512 × 1)    | 4×                   | 512               |
+/// | `Binary` | 64 (512 ÷ 8)     | 32×                  | 64 (bit-packed)   |
+/// | `Ubinary`| 64 (512 ÷ 8)     | 32×                  | 64 (bit-packed)   |
+///
+/// The API already packs `Binary` and `Ubinary` vectors: every returned value
+/// is one byte that holds 8 dimensions. Count each value as one byte; do not
+/// divide the length by 8 again.
 ///
 /// # Examples
 ///
@@ -36,10 +40,17 @@ use serde::Serialize;
 ///
 /// # Model Support
 ///
-/// Only models with Quantization-Aware Training support non-float types:
-/// - `voyage-3-large`
-/// - `voyage-4` series
-/// - Check the [Voyage AI docs](https://docs.voyageai.com) for the latest list
+/// `Float` works with every model. The other types need a model trained with
+/// quantization-aware training:
+/// - `voyage-4-large`, `voyage-4`, `voyage-4-lite`
+/// - `voyage-code-4`
+/// - `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite`
+/// - `voyage-code-3`
+/// - `voyage-context-4`, `voyage-context-3` (through
+///   [`Client::contextualized_embed`](crate::Client::contextualized_embed))
+///
+/// Check the [Voyage AI docs](https://docs.voyageai.com/docs/flexible-dimensions-and-quantization)
+/// for the latest list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Default)]
 #[serde(rename_all = "lowercase")]
 pub enum OutputDtype {
@@ -60,17 +71,31 @@ pub enum OutputDtype {
     /// Values in range [0, 255]. Provides 4× storage reduction.
     Uint8,
 
-    /// Binary quantization (signed).
+    /// Binary quantization, bit-packed into signed 8-bit integers.
     ///
-    /// Each dimension becomes a single bit (-1 or +1). Provides 32× storage
-    /// reduction. Best for very large-scale deployments where storage cost
-    /// is critical.
+    /// Each dimension becomes one bit: 1 for a positive value, 0 otherwise.
+    /// The API packs 8 bits into each returned value, most significant bit
+    /// first, so a vector holds `output_dimension / 8` values (64 for 512
+    /// dimensions). Each value uses the offset binary method: it is the
+    /// packed byte minus 128, in the range -128 to 127.
+    ///
+    /// For example, the bits `01001101` are returned as `-51` (77 − 128).
+    /// Add 128 to a value to recover its bits.
+    ///
+    /// Provides 32× storage reduction. Best for very large-scale deployments
+    /// where storage cost is critical.
     Binary,
 
-    /// Binary quantization (unsigned).
+    /// Binary quantization, bit-packed into unsigned 8-bit integers.
     ///
-    /// Each dimension becomes a single bit (0 or 1). Provides 32× storage
-    /// reduction.
+    /// Each dimension becomes one bit: 1 for a positive value, 0 otherwise.
+    /// The API packs 8 bits into each returned value, most significant bit
+    /// first, so a vector holds `output_dimension / 8` values in the range
+    /// 0 to 255 (64 values for 512 dimensions).
+    ///
+    /// For example, the bits `01001101` are returned as `77`.
+    ///
+    /// Provides 32× storage reduction.
     Ubinary,
 }
 

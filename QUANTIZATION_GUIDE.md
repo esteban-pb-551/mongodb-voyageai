@@ -41,7 +41,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
     // Embed with Int8 quantization (RECOMMENDED)
     let embed = client
-        .embed(&["Your text here"])
+        .embed("Your text here")
         .model(model::VOYAGE_3_LARGE)
         .output_dimension(512)
         .output_dtype(OutputDtype::Int8)  // ← 4× storage reduction
@@ -103,6 +103,7 @@ let embed = client
 - **Quality**: 90-95% (noticeable loss)
 - **Use when**: Storage cost is critical
 - **Best for**: Large-scale systems (100M+ vectors)
+- **Format**: Bit-packed. Each returned value is one byte holding 8 dimensions (most significant bit first), so `embedding.len()` is `output_dimension / 8` (64 for 512 dimensions). Values use offset binary (byte − 128, range -128 to 127); add 128 to a value to recover its bits. For example, the bits `01001101` arrive as `-51`.
 
 ### Ubinary
 
@@ -114,6 +115,9 @@ let embed = client
 - **Quality**: 90-95% (noticeable loss)
 - **Use when**: Unsigned binary preferred
 - **Similar to**: Binary in most cases
+- **Format**: Bit-packed like `Binary`, but each value is the raw byte (range 0 to 255). The bits `01001101` arrive as `77`.
+
+> **Note:** Because the API already packs binary vectors, count every returned value as one byte. Do not divide `embedding.len()` by 8 again.
 
 ## Performance Impact
 
@@ -232,6 +236,8 @@ struct Metrics {
     ndcg_at_10: f64,
 }
 
+/// `dimensions` is the requested `output_dimension`, not `embedding.len()`:
+/// for binary types the returned vector already has `dimensions / 8` values.
 fn calculate_metrics(
     num_vectors: usize,
     dimensions: usize,
@@ -426,16 +432,21 @@ let query = client.embed(q)
 
 **Problem**: Quantization not working with older models.
 
-**Solution**: Use models with Quantization-Aware Training:
+**Solution**: Use models with Quantization-Aware Training. `int8`, `uint8`, `binary` and `ubinary` are supported by `voyage-4-large`, `voyage-4`, `voyage-4-lite`, `voyage-code-4`, `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite` and `voyage-code-3` (plus `voyage-context-4` and `voyage-context-3` through `contextualized_embed()`):
 
 ```rust
 // ❌ Old model (no quantization support)
 .model(model::VOYAGE_2)
 
 // ✅ New model (quantization supported)
-.model(model::VOYAGE_3_LARGE)
-.model(model::VOYAGE_4)
 .model(model::VOYAGE_4_LARGE)
+.model(model::VOYAGE_4)
+.model(model::VOYAGE_4_LITE)
+.model(model::VOYAGE_CODE_4)
+.model(model::VOYAGE_3_LARGE)
+.model(model::VOYAGE_3_5)
+.model(model::VOYAGE_3_5_LITE)
+.model(model::VOYAGE_CODE_3)
 ```
 
 ### Issue: Storage Not Reduced
@@ -455,7 +466,7 @@ Check your database documentation for quantization support.
 
 - [PERFORMANCE.md](PERFORMANCE.md) - Performance benchmarks
 - [BENCHMARKS.md](BENCHMARKS.md) - Detailed benchmark results
-- [Voyage AI Quantization Docs](https://docs.voyageai.com/docs/quantization)
+- [Voyage AI Quantization Docs](https://docs.voyageai.com/docs/flexible-dimensions-and-quantization)
 - [Matryoshka Representation Learning Paper](https://arxiv.org/abs/2205.13147)
 
 ## Support

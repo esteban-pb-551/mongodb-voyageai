@@ -79,12 +79,54 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
 | Parameter          | Type              | Default              | Description                            |
 |--------------------|-------------------|----------------------|----------------------------------------|
-| `embed`            | `Vec<String>`     | *required*           | Texts to embed                         |
+| `embed`            | `Vec<String>`     | *required*           | Texts to embed (max 1,000)             |
 | `model`            | `Option<model>`   | `VOYAGE_4`           | Model identifier                       |
 | `input_type`       | `Option<&str>`    | `None`               | `"query"` or `"document"`              |
-| `truncation`       | `Option<bool>`    | `None`               | Truncate inputs exceeding context       |
-| `output_dimension` | `Option<u32>`     | `None`               | Reduce embedding dimensionality         |
+| `truncation`       | `Option<bool>`    | `true` (API)         | Truncate inputs exceeding context       |
+| `output_dimension` | `Option<u32>`     | `None`               | Reduce embedding dimensionality (2048, 1024, 512, 256 on supported models) |
 | `output_dtype`     | `Option<OutputDtype>` | `None` (float)   | Quantization type (int8, uint8, binary, ubinary) |
+| `encoding_format`  | `Option<EncodingFormat>` | `None` (JSON arrays) | `Base64` for smaller responses; decoded automatically |
+
+#### Embedding Limits
+
+The API enforces these limits per request (the client does not check them). A request over a limit fails with `Error::RequestError` and HTTP status 400, so split larger batches across several requests.
+
+| Limit                         | Value | Models |
+|-------------------------------|-------|--------|
+| Texts per request             | 1,000 | All |
+| Total tokens per request      | 1M    | `voyage-4-lite`, `voyage-3.5-lite` |
+|                               | 320K  | `voyage-4`, `voyage-3.5`, `voyage-2` |
+|                               | 120K  | `voyage-4-large`, `voyage-3-large`, `voyage-code-3`, `voyage-large-2-instruct`, `voyage-finance-2`, `voyage-multilingual-2`, `voyage-law-2` |
+
+Each text must also fit the model's context length (see [Models](#models)). With `truncation` left at the API default (`true`), longer texts are truncated; with `.truncation(false)` the API returns an error instead.
+
+#### Base64 Encoding
+
+By default embeddings arrive as JSON arrays of numbers. `EncodingFormat::Base64` asks the API for Base64 strings instead, which makes the response smaller. The client decodes them using the requested `output_dtype`, so `embed.embeddings` holds the same values with either format:
+
+```rust
+use mongodb_voyageai::{Client, EncodingFormat, OutputDtype, model};
+
+#[tokio::main]
+async fn main() -> Result<(), mongodb_voyageai::Error> {
+    let client = Client::from_env();
+
+    let embed = client
+        .embed(vec!["doc one", "doc two"])
+        .model(model::VOYAGE_4_LARGE)
+        .output_dtype(OutputDtype::Int8)
+        .encoding_format(EncodingFormat::Base64)
+        .send()
+        .await?;
+
+    // Decoded int8 values: whole numbers between -128 and 127
+    println!("{:?}", &embed.embeddings[0][..4]);
+
+    Ok(())
+}
+```
+
+`contextualized_embed()` accepts `.encoding_format(...)` too.
 
 ### Contextualized Chunk Embeddings
 
@@ -185,6 +227,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 | `input_type`           | `Option<&str>`    | `None`               | `"query"` or `"document"`              |
 | `output_dimension`     | `Option<u32>`     | `None`               | Reduce embedding dimensionality         |
 | `output_dtype`         | `Option<OutputDtype>` | `None` (float)   | Quantization type (int8, uint8, binary, ubinary) |
+| `encoding_format`      | `Option<EncodingFormat>` | `None` (JSON arrays) | `Base64` for smaller responses; decoded automatically |
 | `enable_auto_chunking` | `Option<bool>`    | `false`              | Let backend automatically chunk documents |
 | `chunk_size`           | `Option<u32>`     | `512`                | Target chunk size in tokens (max: 32,000) |
 | `chunk_overlap`        | `Option<u32>`     | `0`                  | Overlap between chunks in tokens       |
@@ -209,7 +252,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
     // 4× storage reduction with minimal quality loss
     let embed = client
-        .embed(&["Efficient storage"])
+        .embed("Efficient storage")
         .model(model::VOYAGE_3_LARGE)
         .output_dimension(512)
         .output_dtype(OutputDtype::Int8)
@@ -218,7 +261,7 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 
     // 32× compression for maximum efficiency
     let embed_binary = client
-        .embed(&["Ultra compact"])
+        .embed("Ultra compact")
         .model(model::VOYAGE_4_LARGE)
         .output_dimension(512)
         .output_dtype(OutputDtype::Binary)
@@ -229,15 +272,19 @@ async fn main() -> Result<(), mongodb_voyageai::Error> {
 }
 ```
 
+`float` works with every model. `int8`, `uint8`, `binary` and `ubinary` are supported by `voyage-4-large`, `voyage-4`, `voyage-4-lite`, `voyage-code-4`, `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite` and `voyage-code-3` (and by `voyage-context-4`/`voyage-context-3` through `contextualized_embed()`).
+
 #### Storage Comparison (512 dimensions)
 
-| Type     | Bytes | Compression | Use Case                          |
-|----------|-------|-------------|-----------------------------------|
-| `Float`  | 2048  | 1×          | Maximum precision required        |
-| `Int8`   | 512   | 4×          | Production (minimal quality loss) |
-| `Uint8`  | 512   | 4×          | Production (minimal quality loss) |
-| `Binary` | 64    | 32×         | Large-scale (storage critical)    |
-| `Ubinary`| 64    | 32×         | Large-scale (storage critical)    |
+| Type     | Bytes | Compression | `embedding.len()` | Use Case                          |
+|----------|-------|-------------|-------------------|-----------------------------------|
+| `Float`  | 2048  | 1×          | 512               | Maximum precision required        |
+| `Int8`   | 512   | 4×          | 512               | Production (minimal quality loss) |
+| `Uint8`  | 512   | 4×          | 512               | Production (minimal quality loss) |
+| `Binary` | 64    | 32×         | 64                | Large-scale (storage critical)    |
+| `Ubinary`| 64    | 32×         | 64                | Large-scale (storage critical)    |
+
+`Binary` and `Ubinary` vectors arrive bit-packed: each value is one byte holding 8 dimensions (most significant bit first), so `embedding.len()` is `output_dimension / 8`. `Ubinary` values are the raw bytes (0 to 255). `Binary` values use offset binary, byte − 128 (-128 to 127), so add 128 to recover the bits. See the [Voyage AI quantization guide](https://docs.voyageai.com/docs/flexible-dimensions-and-quantization) for details.
 
 According to Voyage AI benchmarks, `voyage-3-large` with `int8` at 512 dimensions outperforms OpenAI-v3-large by 8.56% while using only 1/24 the storage.
 
@@ -342,35 +389,52 @@ let client = Client::new(&config).unwrap();
 
 Pre-defined model constants are available in the `mongodb_voyageai::model` module:
 
-### Embedding Models
+### Text Embedding Models (`client.embed()`)
+
+| Constant                              | Value                     | Context (tokens) | Dimensions                     |
+|---------------------------------------|---------------------------|------------------|--------------------------------|
+| `model::VOYAGE_4` (default)           | `voyage-4`                | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_4_LITE`                | `voyage-4-lite`           | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_4_LARGE`               | `voyage-4-large`          | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_CODE_4`                | `voyage-code-4`           | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_FINANCE_2`             | `voyage-finance-2`        | 32,000           | 1024                           |
+| `model::VOYAGE_LAW_2`                 | `voyage-law-2`            | 16,000           | 1024                           |
+| `model::VOYAGE_3_LARGE`               | `voyage-3-large`          | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_3_5`                   | `voyage-3.5`              | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_3_5_LITE`              | `voyage-3.5-lite`         | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_3`                     | `voyage-3`                | 32,000           | 1024                           |
+| `model::VOYAGE_3_LITE`                | `voyage-3-lite`           | 32,000           | 512                            |
+| `model::VOYAGE_CODE_3`                | `voyage-code-3`           | 32,000           | 1024 (default), 256, 512, 2048 |
+| `model::VOYAGE_MULTILINGUAL_2`        | `voyage-multilingual-2`   | 32,000           | 1024                           |
+| `model::VOYAGE_LARGE_2_INSTRUCT`      | `voyage-large-2-instruct` | 16,000           | 1024                           |
+| `model::VOYAGE_LARGE_2`               | `voyage-large-2`          | 16,000           | 1536                           |
+| `model::VOYAGE_CODE_2`                | `voyage-code-2`           | —                | 1536                           |
+| `model::VOYAGE_2`                     | `voyage-2`                | 4,000            | 1024                           |
+| `model::VOYAGE_LITE_02_INSTRUCT`      | `voyage-lite-02-instruct` (deprecated) | 4,000            | 1024                           |
+| `model::VOYAGE_02`                    | `voyage-02` (deprecated)  | 4,000            | 1024                           |
+| `model::VOYAGE_01`                    | `voyage-01` (deprecated)  | 4,000            | 1024                           |
+| `model::VOYAGE_LITE_01`               | `voyage-lite-01` (deprecated) | 4,000            | 1024                           |
+| `model::VOYAGE_LITE_01_INSTRUCT`      | `voyage-lite-01-instruct` (deprecated) | 4,000            | 1024                           |
+
+The first six rows are Voyage AI's current models; the rest are older models that the API still serves. `voyage-code-2` is no longer listed in the Voyage AI documentation but the API still accepts it.
+
+### Contextualized Chunk Embedding Models (`client.contextualized_embed()`)
 
 | Constant                              | Value                     |
 |---------------------------------------|---------------------------|
-| `model::VOYAGE_4` (default)           | `voyage-4`                |
-| `model::VOYAGE_4_LITE`                | `voyage-4-lite`           |
-| `model::VOYAGE_4_LARGE`               | `voyage-4-large`          |
-| `model::VOYAGE_3_5`                   | `voyage-3.5`              |
-| `model::VOYAGE_3_5_LITE`              | `voyage-3.5-lite`         |
-| `model::VOYAGE_3`                     | `voyage-3`                |
-| `model::VOYAGE_3_LITE`                | `voyage-3-lite`           |
-| `model::VOYAGE_3_LARGE`               | `voyage-3-large`          |
-| `model::VOYAGE_CONTEXT_4`             | `voyage-context-4`        |
+| `model::VOYAGE_CONTEXT_4` (default)   | `voyage-context-4`        |
 | `model::VOYAGE_CONTEXT_3`             | `voyage-context-3`        |
-| `model::VOYAGE_CODE_4`                | `voyage-code-4`           |
-| `model::VOYAGE_CODE_3`                | `voyage-code-3`           |
-| `model::VOYAGE_CODE_2`                | `voyage-code-2`           |
-| `model::VOYAGE_FINANCE_2`             | `voyage-finance-2`        |
-| `model::VOYAGE_MULTILINGUAL_2`        | `voyage-multilingual-2`   |
-| `model::VOYAGE_LAW_2`                 | `voyage-law-2`            |
+
+`client.embed()` (`/v1/embeddings`) rejects these models.
+
+### Multimodal Models
+
+| Constant                              | Value                     |
+|---------------------------------------|---------------------------|
 | `model::VOYAGE_MULTIMODAL_3`          | `voyage-multimodal-3`     |
 | `model::VOYAGE_MULTIMODAL_3_5`        | `voyage-multimodal-3.5`   |
-| `model::VOYAGE_LARGE_2`               | `voyage-large-2`          |
-| `model::VOYAGE_LARGE_2_INSTRUCT`      | `voyage-large-2-instruct` |
-| `model::VOYAGE_LITE_02_INSTRUCT`      | `voyage-lite-02-instruct` |
-| `model::VOYAGE_LITE_01`               | `voyage-lite-01`          |
-| `model::VOYAGE_LITE_01_INSTRUCT`      | `voyage-lite-01-instruct` |
-| `model::VOYAGE_2`                     | `voyage-2`                |
-| `model::VOYAGE_01`                    | `voyage-01`               |
+
+These models need the `/v1/multimodalembeddings` endpoint, which this crate does not implement yet. `client.embed()` rejects them.
 
 ### Reranking Models
 

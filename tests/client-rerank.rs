@@ -153,3 +153,118 @@ async fn rerank_failure_500() {
     }
     mock.assert_async().await;
 }
+
+#[tokio::test]
+async fn rerank_default_request_uses_rerank_3() {
+    let mut server = mockito::Server::new_async().await;
+    let mock = server
+        .mock("POST", "/v1/rerank")
+        .match_body(mockito::Matcher::Json(serde_json::json!({
+            "query": "Who fixes pipes?",
+            "documents": ["Paul is a plumber.", "John is a musician."],
+            "model": "rerank-3"
+        })))
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{
+            "object": "list",
+            "data": [
+                {"index": 0, "relevance_score": 0.62},
+                {"index": 1, "relevance_score": 0.28}
+            ],
+            "model": "rerank-3",
+            "usage": {"total_tokens": 20}
+        }"#,
+        )
+        .create_async()
+        .await;
+
+    let client = Client::new(&mock_config(server.url())).unwrap();
+    let docs = vec!["Paul is a plumber.", "John is a musician."];
+    let rerank = client
+        .rerank("Who fixes pipes?", &docs)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(rerank.model, model::RERANK);
+    assert_eq!(docs[rerank.results[0].index], "Paul is a plumber.");
+    mock.assert_async().await;
+}
+
+#[tokio::test]
+async fn rerank_parses_returned_documents() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/v1/rerank")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(
+            r#"{
+            "object": "list",
+            "data": [{"index": 1, "document": "Paul is a plumber.", "relevance_score": 0.9}],
+            "model": "rerank-3-lite",
+            "usage": {"total_tokens": 9}
+        }"#,
+        )
+        .create_async()
+        .await;
+
+    let client = Client::new(&mock_config(server.url())).unwrap();
+    let rerank = client
+        .rerank("plumber", vec!["John is a musician.", "Paul is a plumber."])
+        .model(model::RERANK_3_LITE)
+        .top_k(1)
+        .send()
+        .await
+        .unwrap();
+
+    assert_eq!(rerank.results.len(), 1);
+    assert_eq!(
+        rerank.results[0].document.as_deref(),
+        Some("Paul is a plumber.")
+    );
+}
+
+#[tokio::test]
+async fn rerank_failure_401_and_429() {
+    for (status, detail) in [(401, "Invalid API key."), (429, "Rate limit exceeded.")] {
+        let mut server = mockito::Server::new_async().await;
+        let mock = server
+            .mock("POST", "/v1/rerank")
+            .with_status(status)
+            .with_header("content-type", "application/json")
+            .with_body(format!(r#"{{"detail": "{detail}"}}"#))
+            .create_async()
+            .await;
+
+        let client = Client::new(&mock_config(server.url())).unwrap();
+        match client.rerank("query", "doc").send().await.unwrap_err() {
+            Error::RequestError { status: got, body } => {
+                assert_eq!(got as usize, status);
+                assert!(body.contains(detail));
+            }
+            other => panic!("expected RequestError, got: {other:?}"),
+        }
+        mock.assert_async().await;
+    }
+}
+
+#[tokio::test]
+async fn rerank_malformed_success_body_returns_json_error() {
+    let mut server = mockito::Server::new_async().await;
+    server
+        .mock("POST", "/v1/rerank")
+        .with_status(200)
+        .with_header("content-type", "application/json")
+        .with_body(r#"{"object": "list"}"#)
+        .create_async()
+        .await;
+
+    let client = Client::new(&mock_config(server.url())).unwrap();
+    assert!(matches!(
+        client.rerank("query", "doc").send().await.unwrap_err(),
+        Error::Json(_)
+    ));
+}

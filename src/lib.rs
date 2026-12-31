@@ -29,7 +29,7 @@
 //! ## Embeddings
 //!
 //! ```rust,no_run
-//! # use mongodb_voyageai::{Client, model, OutputDtype};
+//! # use mongodb_voyageai::{Client, EncodingFormat, model, OutputDtype};
 //! # #[tokio::main]
 //! # async fn main() -> Result<(), mongodb_voyageai::Error> {
 //! let client = Client::from_env();
@@ -59,6 +59,13 @@
 //!     .await?;
 //!
 //! assert_eq!(embed.embeddings.len(), 1);
+//!
+//! // Smaller responses: Base64 transport, decoded by the client
+//! let embed = client
+//!     .embed(vec!["doc one", "doc two"])
+//!     .encoding_format(EncodingFormat::Base64)
+//!     .send()
+//!     .await?;
 //! # Ok(())
 //! # }
 //! ```
@@ -120,6 +127,7 @@ pub mod client;
 pub mod config;
 pub mod context;
 pub mod embed;
+pub mod encoding_format;
 pub mod model;
 pub mod output_dtype;
 pub mod pairwise;
@@ -131,6 +139,7 @@ pub use client::{Client, Error};
 pub use config::Config;
 pub use context::ContextualizedEmbed;
 pub use embed::Embed;
+pub use encoding_format::EncodingFormat;
 pub use output_dtype::OutputDtype;
 pub use rerank::Rerank;
 pub use reranking::Reranking;

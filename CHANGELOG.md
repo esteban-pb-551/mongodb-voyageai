@@ -5,6 +5,54 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **`encoding_format` support** for `/v1/embeddings` and `/v1/contextualizedembeddings`
+  - New `EncodingFormat` enum (`EncodingFormat::Base64`), re-exported at the crate root
+  - `EmbedBuilder::encoding_format()` and `ContextualizedEmbedBuilder::encoding_format()`
+  - New `encoding_format` field in `EmbedInput` and `ContextualizedEmbedInput`
+  - Base64 embeddings are decoded transparently according to `output_dtype`
+    (little-endian `float32` for `float`, `int8` for `int8`/`binary`, `uint8` for `uint8`/`ubinary`)
+  - `Embed::parse_with_dtype()` and `ContextualizedEmbed::parse_with_dtype()` decode Base64 bodies of any data type;
+    `parse()` keeps decoding them as `float32`
+- `model::VOYAGE_02` constant for the deprecated `voyage-02` model, which the API still accepts
+- Integration tests for Base64 decoding, request payloads, error statuses and response ordering
+  (`tests/client-embed.rs`, `tests/client-rerank.rs`, `tests/client-contextualized-embed.rs`,
+  `tests/encoding-format.rs`, `tests/models.rs`)
+- Opt-in live API tests in `tests/live-api.rs` (`cargo test --test live-api -- --ignored`)
+
+### Changed
+
+- Embeddings are put in the order of the response `index` field (when present), so `embedding(i)`
+  always matches input `i`; contextualized results and their chunks are ordered the same way
+- Code that builds `EmbedInput` or `ContextualizedEmbedInput` with a struct literal must set the new
+  `encoding_format` field (`None` keeps the previous request)
+
+### Fixed
+
+- `examples/quantization.rs` divided the already bit-packed `binary`/`ubinary` vectors by 8 again and
+  printed 8 bytes and 256× compression; it now reports 64 bytes and 32× for 512 dimensions
+- `examples/compare-quantization.rs` compared packed binary bytes and uncentred `uint8` values directly
+  with float vectors; it now unpacks the bits and centres `uint8` before computing cosine similarity
+- `examples/rag-with-quantization.rs` labelled 512-dimensional float vectors as "2048 dims"
+- README and `QUANTIZATION_GUIDE.md` snippets that called `embed(&["..."])`, which does not compile
+- Broken link to the Voyage AI quantization docs in `QUANTIZATION_GUIDE.md`
+
+### Documentation
+
+- Quantization model support now lists every supported model: `voyage-4-large`, `voyage-4`, `voyage-4-lite`,
+  `voyage-code-4`, `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite`, `voyage-code-3`
+  (plus `voyage-context-4`/`voyage-context-3`) in `OutputDtype`, `EmbedBuilder`, README and the guide
+- `OutputDtype::Binary`/`Ubinary` docs explain bit-packing (`output_dimension / 8` values) and offset binary
+- Embedding limits documented in `EmbedInput`, `Client::embed` and the README: 1,000 texts per request and
+  1M / 320K / 120K total tokens depending on the model
+- README model tables split by endpoint (text, contextualized, multimodal) with context length and dimensions;
+  `/v1/embeddings` rejects the contextualized and multimodal models
+- `truncation` documented as defaulting to `true` on the API side
+- `BENCHMARKS.md` network section uses measured JSON and Base64 payload sizes
+
 ## [0.1.5] - 2026-10-02
 
 ### Added

@@ -3,14 +3,15 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
+use crate::embed::sort_by_index;
+use crate::encoding_format::{EncodingFormat, RawEmbedding};
+use crate::output_dtype::OutputDtype;
 use crate::usage::Usage;
 
 /// A single embedding within a document result.
 #[derive(Debug, Clone, Deserialize)]
 struct EmbeddingData {
     embedding: Vec<f32>,
-    #[allow(dead_code)]
-    index: usize,
 }
 
 /// A single result from a contextualized embeddings request.
@@ -29,9 +30,50 @@ pub struct ContextualizedEmbeddingsResult {
 }
 
 impl ContextualizedEmbeddingsResult {
-    /// Returns the embeddings as a vector of vectors.
+    /// Returns the embeddings as a vector of vectors, in chunk order.
+    ///
+    /// With `output_dtype` set to `binary` or `ubinary` each vector holds
+    /// `output_dimension / 8` bit-packed values (see
+    /// [`OutputDtype::Binary`]).
     pub fn embeddings(&self) -> Vec<Vec<f32>> {
         self.data.iter().map(|d| d.embedding.clone()).collect()
+    }
+}
+
+/// A result as it appears in a response body, before Base64 decoding.
+#[derive(Debug, Deserialize)]
+struct RawResult {
+    data: Vec<RawEmbeddingData>,
+    chunk_texts: Option<Vec<String>>,
+    index: usize,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawEmbeddingData {
+    embedding: RawEmbedding,
+    index: Option<usize>,
+}
+
+impl RawResult {
+    fn decode(
+        mut self,
+        output_dtype: OutputDtype,
+    ) -> Result<ContextualizedEmbeddingsResult, serde_json::Error> {
+        sort_by_index(&mut self.data, |d| d.index);
+        let data = self
+            .data
+            .into_iter()
+            .map(|d| {
+                Ok(EmbeddingData {
+                    embedding: d.embedding.into_values(output_dtype)?,
+                })
+            })
+            .collect::<Result<_, serde_json::Error>>()?;
+        Ok(ContextualizedEmbeddingsResult {
+            data,
+            chunk_texts: self.chunk_texts,
+            index: self.index,
+        })
     }
 }
 
@@ -75,24 +117,30 @@ pub struct ContextualizedEmbed {
     /// Token usage for this request.
     pub usage: Usage,
 
-    /// The results, one per input (query or document).
+    /// The results, one per input (query or document), in input order.
     pub results: Vec<ContextualizedEmbeddingsResult>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Deserialize)]
 struct ContextualizedEmbedResponse {
     model: String,
-    data: Vec<ContextualizedEmbeddingsResult>,
+    data: Vec<RawResult>,
     usage: Usage,
 }
 
 impl ContextualizedEmbed {
     /// Parses a JSON response body into a [`ContextualizedEmbed`].
     ///
+    /// Embeddings encoded as Base64 strings (see [`EncodingFormat`]) are
+    /// decoded as `float32`, the API's default `output_dtype`. Use
+    /// [`ContextualizedEmbed::parse_with_dtype`] for Base64 responses of other
+    /// data types.
+    ///
     /// # Errors
     ///
-    /// Returns a [`serde_json::Error`] if the JSON is malformed or missing
-    /// required fields (`model`, `data`, `usage`).
+    /// Returns a [`serde_json::Error`] if the JSON is malformed, is missing
+    /// required fields (`model`, `data`, `usage`), or holds a Base64
+    /// embedding that cannot be decoded.
     ///
     /// # Examples
     ///
@@ -115,11 +163,58 @@ impl ContextualizedEmbed {
     /// assert_eq!(embed.results[0].embeddings()[0], vec![1.0]);
     /// ```
     pub fn parse(data: &str) -> Result<Self, serde_json::Error> {
+        Self::parse_with_dtype(data, OutputDtype::Float)
+    }
+
+    /// Parses a JSON response body into a [`ContextualizedEmbed`], decoding
+    /// Base64 embeddings according to the `output_dtype` the request used.
+    ///
+    /// Embeddings sent as JSON arrays are read as they are, whatever the
+    /// `output_dtype`. Results are put in `index` order, and so are the
+    /// chunk embeddings of each result when every chunk has an `index`.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`serde_json::Error`] if the JSON is malformed, is missing
+    /// required fields (`model`, `data`, `usage`), or holds a Base64
+    /// embedding that cannot be decoded.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use mongodb_voyageai::{ContextualizedEmbed, OutputDtype};
+    ///
+    /// // Base64 of the uint8 bytes [128, 255, 0, 127]
+    /// let json = r#"{
+    ///     "object": "list",
+    ///     "data": [
+    ///         {
+    ///             "object": "list",
+    ///             "data": [{"object": "embedding", "embedding": "gP8Afw==", "index": 0}],
+    ///             "index": 0
+    ///         }
+    ///     ],
+    ///     "model": "voyage-context-4",
+    ///     "usage": {"total_tokens": 2}
+    /// }"#;
+    /// let embed = ContextualizedEmbed::parse_with_dtype(json, OutputDtype::Uint8).unwrap();
+    /// assert_eq!(embed.results[0].embeddings()[0], vec![128.0, 255.0, 0.0, 127.0]);
+    /// ```
+    pub fn parse_with_dtype(
+        data: &str,
+        output_dtype: OutputDtype,
+    ) -> Result<Self, serde_json::Error> {
         let response: ContextualizedEmbedResponse = serde_json::from_str(data)?;
+        let mut results = response
+            .data
+            .into_iter()
+            .map(|result| result.decode(output_dtype))
+            .collect::<Result<Vec<_>, _>>()?;
+        results.sort_by_key(|result| result.index);
         Ok(Self {
             model: response.model,
             usage: response.usage,
-            results: response.data,
+            results,
         })
     }
 
@@ -183,6 +278,7 @@ impl fmt::Display for ContextualizedEmbed {
 ///     input_type: Some("document".into()),
 ///     output_dimension: None,
 ///     output_dtype: None,
+///     encoding_format: None,
 ///     enable_auto_chunking: None,
 ///     chunk_size: None,
 ///     chunk_overlap: None,
@@ -206,6 +302,7 @@ impl fmt::Display for ContextualizedEmbed {
 ///     input_type: Some("document".into()),
 ///     output_dimension: None,
 ///     output_dtype: None,
+///     encoding_format: None,
 ///     enable_auto_chunking: Some(true),
 ///     chunk_size: Some(512),
 ///     chunk_overlap: Some(50),
@@ -233,7 +330,12 @@ pub struct ContextualizedEmbedInput {
 
     /// Output data type for quantization (float, int8, uint8, binary, ubinary).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub output_dtype: Option<crate::output_dtype::OutputDtype>,
+    pub output_dtype: Option<OutputDtype>,
+
+    /// Encoding of the returned embeddings. `None` returns JSON arrays;
+    /// [`EncodingFormat::Base64`] returns Base64 strings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoding_format: Option<EncodingFormat>,
 
     /// Whether to automatically chunk each input document on the backend.
     ///
@@ -391,5 +493,87 @@ mod tests {
         let display = format!("{}", ContextualizedEmbed::parse(json).unwrap());
         assert!(display.contains("voyage-context-3"));
         assert!(display.contains("1 result"));
+    }
+
+    #[test]
+    fn parse_orders_results_and_chunks_by_index() {
+        let json = r#"{
+            "object": "list",
+            "data": [
+                {
+                    "object": "list",
+                    "data": [
+                        {"object": "embedding", "embedding": [1.1], "index": 1},
+                        {"object": "embedding", "embedding": [1.0], "index": 0}
+                    ],
+                    "index": 1
+                },
+                {
+                    "object": "list",
+                    "data": [{"object": "embedding", "embedding": [0.0], "index": 0}],
+                    "index": 0
+                }
+            ],
+            "model": "voyage-context-4",
+            "usage": {"total_tokens": 3}
+        }"#;
+        let embed = ContextualizedEmbed::parse(json).unwrap();
+        assert_eq!(embed.results[0].index, 0);
+        assert_eq!(embed.results[1].index, 1);
+        assert_eq!(embed.results[1].embeddings(), vec![vec![1.0], vec![1.1]]);
+    }
+
+    #[test]
+    fn parse_with_dtype_decodes_base64() {
+        // bytes 0x80 0xFF 0x00 0x7F
+        let json = r#"{
+            "object": "list",
+            "data": [
+                {
+                    "object": "list",
+                    "data": [{"object": "embedding", "embedding": "gP8Afw==", "index": 0}],
+                    "index": 0
+                }
+            ],
+            "model": "voyage-context-4",
+            "usage": {"total_tokens": 1}
+        }"#;
+        let embed = ContextualizedEmbed::parse_with_dtype(json, OutputDtype::Binary).unwrap();
+        assert_eq!(
+            embed.results[0].embeddings(),
+            vec![vec![-128.0, -1.0, 0.0, 127.0]]
+        );
+    }
+
+    #[test]
+    fn result_still_deserializes_directly() {
+        let json = r#"{
+            "object": "list",
+            "data": [{"object": "embedding", "embedding": [0.25], "index": 0}],
+            "chunk_texts": ["only chunk"],
+            "index": 3
+        }"#;
+        let result: ContextualizedEmbeddingsResult = serde_json::from_str(json).unwrap();
+        assert_eq!(result.index, 3);
+        assert_eq!(result.embeddings(), vec![vec![0.25]]);
+        assert_eq!(result.chunk_texts, Some(vec!["only chunk".to_string()]));
+    }
+
+    #[test]
+    fn input_serializes_encoding_format() {
+        let input = ContextualizedEmbedInput {
+            inputs: vec![vec!["chunk".into()]],
+            model: "voyage-context-4".into(),
+            input_type: None,
+            output_dimension: None,
+            output_dtype: None,
+            encoding_format: Some(EncodingFormat::Base64),
+            enable_auto_chunking: None,
+            chunk_size: None,
+            chunk_overlap: None,
+        };
+        let json = serde_json::to_value(&input).unwrap();
+        assert_eq!(json["encoding_format"], "base64");
+        assert!(json.get("output_dtype").is_none());
     }
 }

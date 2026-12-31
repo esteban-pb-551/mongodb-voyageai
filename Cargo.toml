@@ -19,6 +19,7 @@ serde_json = "1"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 tracing = "0.1"
+base64 = "0.22"
 
 [dependencies.rustls]
 version = "0.23"

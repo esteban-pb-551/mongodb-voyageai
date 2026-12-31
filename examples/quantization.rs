@@ -18,8 +18,16 @@
 //! # Model Support
 //!
 //! Only models with Quantization-Aware Training support non-float types:
-//! - voyage-3-large
-//! - voyage-4, voyage-4-lite, voyage-4-large
+//! - voyage-4-large, voyage-4, voyage-4-lite
+//! - voyage-code-4
+//! - voyage-3-large, voyage-3.5, voyage-3.5-lite
+//! - voyage-code-3
+//!
+//! # Binary Output
+//!
+//! `binary` and `ubinary` vectors arrive bit-packed: each returned value is one
+//! byte holding 8 dimensions, so a 512-dimensional vector has 64 values and
+//! takes 64 bytes.
 //!
 //! # Performance
 //!
@@ -121,11 +129,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .send()
         .await?;
 
-    let binary_size = calculate_storage_bytes(&binary_embed, 1) / 8; // 1 bit per dimension
+    // Already bit-packed by the API: 1 byte per value, 8 dimensions per byte.
+    let binary_size = calculate_storage_bytes(&binary_embed, 1);
     println!("   Model: {}", binary_embed.model);
     println!("   Tokens: {}", binary_embed.usage.total_tokens);
     println!(
-        "   Dimensions: {}",
+        "   Dimensions: 512 (bit-packed into {} values)",
         binary_embed.embedding(0).unwrap().len()
     );
     println!("   Storage: {} bytes per vector", binary_size);
@@ -149,11 +158,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .send()
         .await?;
 
-    let ubinary_size = calculate_storage_bytes(&ubinary_embed, 1) / 8; // 1 bit per dimension
+    // Already bit-packed by the API: 1 byte per value, 8 dimensions per byte.
+    let ubinary_size = calculate_storage_bytes(&ubinary_embed, 1);
     println!("   Model: {}", ubinary_embed.model);
     println!("   Tokens: {}", ubinary_embed.usage.total_tokens);
     println!(
-        "   Dimensions: {}",
+        "   Dimensions: 512 (bit-packed into {} values)",
         ubinary_embed.embedding(0).unwrap().len()
     );
     println!("   Storage: {} bytes per vector", ubinary_size);

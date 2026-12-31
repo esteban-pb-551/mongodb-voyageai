@@ -6,6 +6,7 @@ use serde::Serialize;
 use crate::config::Config;
 use crate::context::ContextualizedEmbed;
 use crate::embed::Embed;
+use crate::encoding_format::EncodingFormat;
 use crate::model;
 use crate::output_dtype::OutputDtype;
 use crate::rerank::Rerank;
@@ -257,11 +258,28 @@ impl IntoVecVecString for &Vec<Vec<String>> {
 
 /// The JSON payload sent to the `/embeddings` endpoint.
 ///
+/// # Limits
+///
+/// The API enforces these limits per request; the client does not check
+/// them. A request over a limit fails with [`Error::RequestError`] and HTTP
+/// status 400.
+///
+/// - Maximum texts in `input`: 1,000
+/// - Maximum total tokens across `input`:
+///   - 1M: voyage-4-lite, voyage-3.5-lite
+///   - 320K: voyage-4, voyage-3.5, voyage-2
+///   - 120K: voyage-4-large, voyage-3-large, voyage-code-3,
+///     voyage-large-2-instruct, voyage-finance-2, voyage-multilingual-2,
+///     voyage-law-2
+/// - Each text must fit the model's context length (32,000 tokens for the
+///   current models, 16,000 for voyage-law-2), unless `truncation` is
+///   enabled, which is the API default.
+///
 /// # Examples
 ///
 /// ```rust
 /// use mongodb_voyageai::client::EmbedInput;
-/// use mongodb_voyageai::OutputDtype;
+/// use mongodb_voyageai::{EncodingFormat, OutputDtype};
 ///
 /// let input = EmbedInput {
 ///     input: vec!["hello".into()],
@@ -270,6 +288,7 @@ impl IntoVecVecString for &Vec<Vec<String>> {
 ///     truncation: None,
 ///     output_dimension: None,
 ///     output_dtype: None,
+///     encoding_format: None,
 /// };
 ///
 /// let json = serde_json::to_value(&input).unwrap();
@@ -277,8 +296,9 @@ impl IntoVecVecString for &Vec<Vec<String>> {
 /// assert_eq!(json["input_type"], "query");
 /// // None fields are omitted
 /// assert!(json.get("truncation").is_none());
+/// assert!(json.get("encoding_format").is_none());
 ///
-/// // With quantization
+/// // With quantization and Base64 transport
 /// let input_quantized = EmbedInput {
 ///     input: vec!["hello".into()],
 ///     model: "voyage-3-large".into(),
@@ -286,13 +306,15 @@ impl IntoVecVecString for &Vec<Vec<String>> {
 ///     truncation: None,
 ///     output_dimension: Some(512),
 ///     output_dtype: Some(OutputDtype::Int8),
+///     encoding_format: Some(EncodingFormat::Base64),
 /// };
 /// let json = serde_json::to_value(&input_quantized).unwrap();
 /// assert_eq!(json["output_dtype"], "int8");
+/// assert_eq!(json["encoding_format"], "base64");
 /// ```
 #[derive(Debug, Clone, Serialize)]
 pub struct EmbedInput {
-    /// The texts to embed.
+    /// The texts to embed (at most 1,000).
     pub input: Vec<String>,
     /// The embedding model to use.
     pub model: String,
@@ -300,6 +322,7 @@ pub struct EmbedInput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub input_type: Option<String>,
     /// Whether to truncate inputs that exceed the model's context length.
+    /// Defaults to `true` on the API side when not specified.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub truncation: Option<bool>,
     /// Reduce the embedding to this many dimensions.
@@ -308,6 +331,10 @@ pub struct EmbedInput {
     /// Output data type for quantization (float, int8, uint8, binary, ubinary).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub output_dtype: Option<OutputDtype>,
+    /// Encoding of the returned embeddings. `None` returns JSON arrays;
+    /// [`EncodingFormat::Base64`] returns Base64 strings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub encoding_format: Option<EncodingFormat>,
 }
 
 /// The JSON payload sent to the `/rerank` endpoint.
@@ -561,7 +588,9 @@ impl Client {
     /// # Arguments
     ///
     /// * `input` — One or more texts to embed. See the table above for
-    ///   accepted types.
+    ///   accepted types. The API accepts at most 1,000 texts per request and
+    ///   caps the total tokens per model (see [`EmbedInput`] for the limits);
+    ///   split larger batches across several requests.
     ///
     /// # Examples
     ///
@@ -766,6 +795,7 @@ pub struct EmbedBuilder<'a> {
     truncation: Option<bool>,
     output_dimension: Option<u32>,
     output_dtype: Option<OutputDtype>,
+    encoding_format: Option<EncodingFormat>,
 }
 
 impl<'a> EmbedBuilder<'a> {
@@ -778,6 +808,7 @@ impl<'a> EmbedBuilder<'a> {
             truncation: None,
             output_dimension: None,
             output_dtype: None,
+            encoding_format: None,
         }
     }
 
@@ -841,7 +872,10 @@ impl<'a> EmbedBuilder<'a> {
     /// Enables or disables truncation of inputs that exceed the model's token limit.
     ///
     /// When `true`, long inputs are silently truncated instead of returning an
-    /// error. Defaults to the API's own default when not set.
+    /// error. When `false`, the API returns an error if any text exceeds the
+    /// model's context length.
+    ///
+    /// **Defaults to `true`** when not specified (API default).
     ///
     /// # Examples
     ///
@@ -866,8 +900,13 @@ impl<'a> EmbedBuilder<'a> {
     /// Reduces the output embedding to the given number of dimensions.
     ///
     /// Smaller dimensions lower storage and compute costs at a potential
-    /// trade-off in retrieval accuracy. Only supported by models that
-    /// advertise Matryoshka Representation Learning (MRL).
+    /// trade-off in retrieval accuracy.
+    ///
+    /// `voyage-4-large`, `voyage-4`, `voyage-4-lite`, `voyage-code-4`,
+    /// `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite` and `voyage-code-3`
+    /// accept 2048, 1024 (default), 512 and 256. Other models only produce
+    /// their single default dimension (see the
+    /// [model list](https://docs.voyageai.com/docs/embeddings)).
     ///
     /// # Examples
     ///
@@ -895,8 +934,10 @@ impl<'a> EmbedBuilder<'a> {
     /// Sets the output data type for quantization.
     ///
     /// Quantization dramatically reduces storage costs while maintaining
-    /// quality. Only supported by models with Quantization-Aware Training
-    /// (voyage-3-large, voyage-4 series).
+    /// quality. `Float` works with every model. The other types are
+    /// supported by `voyage-4-large`, `voyage-4`, `voyage-4-lite`,
+    /// `voyage-code-4`, `voyage-3-large`, `voyage-3.5`, `voyage-3.5-lite` and
+    /// `voyage-code-3`.
     ///
     /// # Storage Savings
     ///
@@ -904,6 +945,10 @@ impl<'a> EmbedBuilder<'a> {
     /// - `Float` (default): 2048 bytes
     /// - `Int8` / `Uint8`: 512 bytes (4× compression)
     /// - `Binary` / `Ubinary`: 64 bytes (32× compression)
+    ///
+    /// `Binary` and `Ubinary` vectors arrive bit-packed: each value holds 8
+    /// dimensions, so `embedding.len()` is `output_dimension / 8` (64 for 512
+    /// dimensions). See [`OutputDtype::Binary`] for the bit layout.
     ///
     /// # Examples
     ///
@@ -937,6 +982,38 @@ impl<'a> EmbedBuilder<'a> {
         self
     }
 
+    /// Sets the encoding of the returned embeddings.
+    ///
+    /// By default the API returns each embedding as a JSON array of numbers.
+    /// [`EncodingFormat::Base64`] asks for Base64 strings instead, which
+    /// shrinks the response body. [`send`](EmbedBuilder::send) decodes them
+    /// using the configured [`output_dtype`](EmbedBuilder::output_dtype), so
+    /// [`Embed::embeddings`] holds the same values with either format.
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use mongodb_voyageai::{Client, EncodingFormat, OutputDtype, model};
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), mongodb_voyageai::Error> {
+    /// # let client = Client::with_api_key("pa-...")?;
+    /// let embed = client
+    ///     .embed(vec!["doc one", "doc two"])
+    ///     .model(model::VOYAGE_4_LARGE)
+    ///     .output_dtype(OutputDtype::Int8)
+    ///     .encoding_format(EncodingFormat::Base64)
+    ///     .send()
+    ///     .await?;
+    ///
+    /// assert_eq!(embed.embeddings.len(), 2);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn encoding_format(mut self, format: EncodingFormat) -> Self {
+        self.encoding_format = Some(format);
+        self
+    }
+
     /// Sends the embedding request and returns the result.
     ///
     /// # Errors
@@ -965,6 +1042,7 @@ impl<'a> EmbedBuilder<'a> {
             truncation: self.truncation,
             output_dimension: self.output_dimension,
             output_dtype: self.output_dtype,
+            encoding_format: self.encoding_format,
         };
 
         let url = format!("{}/{}/embeddings", self.client.host, self.client.version);
@@ -980,7 +1058,10 @@ impl<'a> EmbedBuilder<'a> {
             });
         }
 
-        Ok(Embed::parse(&body)?)
+        Ok(Embed::parse_with_dtype(
+            &body,
+            self.output_dtype.unwrap_or_default(),
+        )?)
     }
 }
 
@@ -1229,6 +1310,7 @@ pub struct ContextualizedEmbedBuilder<'a> {
     input_type: Option<&'a str>,
     output_dimension: Option<u32>,
     output_dtype: Option<OutputDtype>,
+    encoding_format: Option<EncodingFormat>,
     enable_auto_chunking: Option<bool>,
     chunk_size: Option<u32>,
     chunk_overlap: Option<u32>,
@@ -1239,10 +1321,11 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
         Self {
             client,
             inputs,
-            model: "voyage-context-4",
+            model: model::VOYAGE_CONTEXT_4,
             input_type: None,
             output_dimension: None,
             output_dtype: None,
+            encoding_format: None,
             enable_auto_chunking: None,
             chunk_size: None,
             chunk_overlap: None,
@@ -1333,7 +1416,9 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
 
     /// Sets the output data type for quantization.
     ///
-    /// Options: Float (default), Int8, Uint8, Binary, Ubinary.
+    /// Options: Float (default), Int8, Uint8, Binary, Ubinary. `Binary` and
+    /// `Ubinary` vectors arrive bit-packed, with `output_dimension / 8` values
+    /// each (see [`OutputDtype::Binary`]).
     ///
     /// # Examples
     ///
@@ -1353,6 +1438,35 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
     /// ```
     pub fn output_dtype(mut self, dtype: OutputDtype) -> Self {
         self.output_dtype = Some(dtype);
+        self
+    }
+
+    /// Sets the encoding of the returned embeddings.
+    ///
+    /// By default the API returns each embedding as a JSON array of numbers.
+    /// [`EncodingFormat::Base64`] asks for Base64 strings instead, which
+    /// shrinks the response body. [`send`](ContextualizedEmbedBuilder::send)
+    /// decodes them using the configured
+    /// [`output_dtype`](ContextualizedEmbedBuilder::output_dtype).
+    ///
+    /// # Examples
+    ///
+    /// ```rust,no_run
+    /// # use mongodb_voyageai::{Client, EncodingFormat};
+    /// # #[tokio::main]
+    /// # async fn main() -> Result<(), mongodb_voyageai::Error> {
+    /// # let client = Client::with_api_key("pa-...")?;
+    /// let embed = client
+    ///     .contextualized_embed(vec![vec!["chunk 1", "chunk 2"]])
+    ///     .input_type("document")
+    ///     .encoding_format(EncodingFormat::Base64)
+    ///     .send()
+    ///     .await?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn encoding_format(mut self, format: EncodingFormat) -> Self {
+        self.encoding_format = Some(format);
         self
     }
 
@@ -1477,6 +1591,7 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
             input_type: self.input_type.map(|s| s.to_string()),
             output_dimension: self.output_dimension,
             output_dtype: self.output_dtype,
+            encoding_format: self.encoding_format,
             enable_auto_chunking: self.enable_auto_chunking,
             chunk_size: self.chunk_size,
             chunk_overlap: self.chunk_overlap,
@@ -1498,7 +1613,10 @@ impl<'a> ContextualizedEmbedBuilder<'a> {
             });
         }
 
-        Ok(ContextualizedEmbed::parse(&body)?)
+        Ok(ContextualizedEmbed::parse_with_dtype(
+            &body,
+            self.output_dtype.unwrap_or_default(),
+        )?)
     }
 }
 
@@ -1657,6 +1775,7 @@ mod tests {
             truncation: None,
             output_dimension: None,
             output_dtype: None,
+            encoding_format: None,
         };
         let json = serde_json::to_value(&input).unwrap();
         assert_eq!(json["model"], "voyage-4");
@@ -1664,6 +1783,7 @@ mod tests {
         assert!(json.get("truncation").is_none());
         assert!(json.get("output_dimension").is_none());
         assert!(json.get("output_dtype").is_none());
+        assert!(json.get("encoding_format").is_none());
     }
 
     #[test]
@@ -1675,12 +1795,14 @@ mod tests {
             truncation: Some(true),
             output_dimension: Some(256),
             output_dtype: Some(OutputDtype::Int8),
+            encoding_format: Some(EncodingFormat::Base64),
         };
         let json = serde_json::to_value(&input).unwrap();
         assert_eq!(json["input_type"], "document");
         assert_eq!(json["truncation"], true);
         assert_eq!(json["output_dimension"], 256);
         assert_eq!(json["output_dtype"], "int8");
+        assert_eq!(json["encoding_format"], "base64");
     }
 
     #[test]
@@ -1722,6 +1844,7 @@ mod tests {
         assert!(builder.truncation.is_none());
         assert!(builder.output_dimension.is_none());
         assert!(builder.output_dtype.is_none());
+        assert!(builder.encoding_format.is_none());
     }
 
     #[test]
@@ -1757,12 +1880,14 @@ mod tests {
             .input_type("document")
             .truncation(true)
             .output_dimension(256)
-            .output_dtype(OutputDtype::Int8);
+            .output_dtype(OutputDtype::Int8)
+            .encoding_format(EncodingFormat::Base64);
         assert_eq!(builder.model, model::VOYAGE_3_LARGE);
         assert_eq!(builder.input_type, Some("document"));
         assert_eq!(builder.truncation, Some(true));
         assert_eq!(builder.output_dimension, Some(256));
         assert_eq!(builder.output_dtype, Some(OutputDtype::Int8));
+        assert_eq!(builder.encoding_format, Some(EncodingFormat::Base64));
     }
 
     // ── RerankBuilder ────────────────────────────────────────────────────────
@@ -1811,5 +1936,44 @@ mod tests {
         assert_eq!(builder.model, model::RERANK);
         assert_eq!(builder.top_k, Some(3));
         assert_eq!(builder.truncation, Some(false));
+    }
+
+    // ── ContextualizedEmbedBuilder ───────────────────────────────────────────
+
+    #[test]
+    fn contextualized_builder_defaults() {
+        let client = Client::with_api_key("key12345").unwrap();
+        let builder = client.contextualized_embed(vec![vec!["chunk"]]);
+        assert_eq!(builder.model, model::VOYAGE_CONTEXT_4);
+        assert!(builder.input_type.is_none());
+        assert!(builder.output_dimension.is_none());
+        assert!(builder.output_dtype.is_none());
+        assert!(builder.encoding_format.is_none());
+        assert!(builder.enable_auto_chunking.is_none());
+        assert!(builder.chunk_size.is_none());
+        assert!(builder.chunk_overlap.is_none());
+    }
+
+    #[test]
+    fn contextualized_builder_setters() {
+        let client = Client::with_api_key("key12345").unwrap();
+        let builder = client
+            .contextualized_embed(vec![vec!["full document"]])
+            .model(model::VOYAGE_CONTEXT_3)
+            .input_type("document")
+            .output_dimension(512)
+            .output_dtype(OutputDtype::Uint8)
+            .encoding_format(EncodingFormat::Base64)
+            .enable_auto_chunking(true)
+            .chunk_size(256)
+            .chunk_overlap(32);
+        assert_eq!(builder.model, model::VOYAGE_CONTEXT_3);
+        assert_eq!(builder.input_type, Some("document"));
+        assert_eq!(builder.output_dimension, Some(512));
+        assert_eq!(builder.output_dtype, Some(OutputDtype::Uint8));
+        assert_eq!(builder.encoding_format, Some(EncodingFormat::Base64));
+        assert_eq!(builder.enable_auto_chunking, Some(true));
+        assert_eq!(builder.chunk_size, Some(256));
+        assert_eq!(builder.chunk_overlap, Some(32));
     }
 }

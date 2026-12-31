@@ -181,16 +181,19 @@ The actual quantization happens **server-side** in Voyage AI's models, which are
 
 ### Network Performance
 
-Quantization **reduces response payload size**:
+Quantization **reduces response payload size**, and `encoding_format(EncodingFormat::Base64)` reduces it further:
 
-- Float embeddings: ~8 bytes per dimension (JSON number)
-- Int8 embeddings: ~4 bytes per dimension (smaller JSON numbers)
-- Binary embeddings: ~1 byte per 8 dimensions (base64 encoded)
+- Float embeddings: ~12 bytes per dimension as JSON numbers, 4 bytes (+33% Base64 overhead) with Base64
+- Int8 embeddings: ~3 bytes per dimension as JSON numbers, 1 byte (+33%) with Base64
+- Binary embeddings: one bit-packed integer per 8 dimensions, ~4 bytes as JSON numbers, 1 byte (+33%) with Base64
 
-For 512 dimensions:
-- Float: ~4 KB response
-- Int8: ~2 KB response (50% reduction)
-- Binary: ~64 bytes response (98% reduction)
+Measured size of one 512-dimensional `voyage-4-lite` embedding in the response body:
+
+| Type   | JSON array  | Base64      |
+|--------|-------------|-------------|
+| Float  | ~6.3 KB     | ~2.7 KB     |
+| Int8   | ~1.5 KB     | ~0.7 KB     |
+| Binary | ~241 bytes  | ~90 bytes   |
 
 ## Real-World Impact
 

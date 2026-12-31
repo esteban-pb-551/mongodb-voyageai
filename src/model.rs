@@ -19,6 +19,9 @@
 //! ```
 
 // ── Embedding models ────────────────────────────────────────────────
+//
+// Text embedding models for `Client::embed` (`/v1/embeddings`), unless the
+// section says otherwise.
 
 /// Voyage 4 — balanced general-purpose embedding model.
 pub const VOYAGE_4: &str = "voyage-4";
@@ -40,15 +43,33 @@ pub const VOYAGE_3_LARGE: &str = "voyage-3-large";
 pub const VOYAGE_3_LITE: &str = "voyage-3-lite";
 
 // --- Context-aware ---
+// Use with `Client::contextualized_embed` (`/v1/contextualizedembeddings`).
+// `/v1/embeddings` rejects these models.
+
 /// Voyage Context 4 — latest contextual chunk embeddings (best for RAG).
+///
+/// For [`Client::contextualized_embed`](crate::Client::contextualized_embed)
+/// only; `Client::embed` rejects it.
 pub const VOYAGE_CONTEXT_4: &str = "voyage-context-4";
 /// Voyage Context 3 — contextual chunk embeddings (better RAG retrieval).
+///
+/// For [`Client::contextualized_embed`](crate::Client::contextualized_embed)
+/// only; `Client::embed` rejects it.
 pub const VOYAGE_CONTEXT_3: &str = "voyage-context-3";
 
 // --- Multimodal ---
+// Served by `/v1/multimodalembeddings`, which this crate does not implement
+// yet. `/v1/embeddings` rejects these models.
+
 /// Voyage Multimodal 3 — text + image embeddings.
+///
+/// Needs the multimodal endpoint, which this crate does not implement yet;
+/// `Client::embed` rejects it.
 pub const VOYAGE_MULTIMODAL_3: &str = "voyage-multimodal-3";
 /// Voyage Multimodal 3.5 — adds video support.
+///
+/// Needs the multimodal endpoint, which this crate does not implement yet;
+/// `Client::embed` rejects it.
 pub const VOYAGE_MULTIMODAL_3_5: &str = "voyage-multimodal-3.5";
 
 // --- Domain-specific models ---
@@ -57,6 +78,9 @@ pub const VOYAGE_CODE_4: &str = "voyage-code-4";
 /// Voyage Code 3 — previous-gen code retrieval model.
 pub const VOYAGE_CODE_3: &str = "voyage-code-3";
 /// Voyage Code 2 — legacy code model.
+///
+/// No longer listed in the Voyage AI embeddings documentation, but the API
+/// still accepts it. Prefer [`VOYAGE_CODE_4`].
 pub const VOYAGE_CODE_2: &str = "voyage-code-2";
 
 /// Voyage Finance 2 — optimized for financial text.
@@ -81,6 +105,11 @@ pub const VOYAGE_LITE_01_INSTRUCT: &str = "voyage-lite-01-instruct";
 
 /// Voyage 2 — older general-purpose model.
 pub const VOYAGE_2: &str = "voyage-2";
+/// Voyage 02 — deprecated pilot version of the v2 model.
+///
+/// Voyage AI marks it as deprecated but the API still accepts it. Prefer
+/// [`VOYAGE_4`].
+pub const VOYAGE_02: &str = "voyage-02";
 /// Voyage 01 — earliest legacy model.
 pub const VOYAGE_01: &str = "voyage-01";
 
@@ -136,6 +165,9 @@ mod tests {
         assert_eq!(VOYAGE_CODE_4, "voyage-code-4");
         assert_eq!(VOYAGE_CODE_3, "voyage-code-3");
         assert_eq!(VOYAGE_CODE_2, "voyage-code-2");
+        assert_eq!(VOYAGE_2, "voyage-2");
+        assert_eq!(VOYAGE_02, "voyage-02");
+        assert_eq!(VOYAGE_01, "voyage-01");
     }
 
     #[test]

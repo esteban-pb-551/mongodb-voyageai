@@ -19,9 +19,9 @@
 //!
 //! # Cost Savings
 //!
-//! For 1 million documents:
-//! - Float (2048 dims): ~2 GB storage
-//! - Int8 (512 dims): ~512 MB storage (4× reduction)
+//! For 1 million documents with 512-dimensional vectors:
+//! - Float (4 bytes per dimension): ~2 GB storage
+//! - Int8 (1 byte per dimension): ~512 MB storage (4× reduction)
 //! - Quality: Minimal degradation (<2% on most benchmarks)
 
 use mongodb_voyageai::{Client, OutputDtype, model};
@@ -237,8 +237,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("   Quantization: int8");
     println!();
     println!("   Storage comparison:");
-    println!("   • Float (2048 dims):  {} bytes total", 8 * 2048);
-    println!("   • Int8 (512 dims):    {} bytes total", 8 * 512);
+    println!("   • Float (512 dims × 4 bytes): {} bytes total", 8 * 2048);
+    println!("   • Int8 (512 dims × 1 byte):   {} bytes total", 8 * 512);
     println!("   • Savings: 4× reduction");
     println!();
     println!("   For 1 million documents:");

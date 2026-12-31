@@ -7,7 +7,7 @@ Thank you for your interest in contributing to `voyageai`! This document explain
 ### Prerequisites
 
 - **Rust 1.85+** (edition 2024)
-- A VoyageAI API key (only needed for running examples, not for tests)
+- A VoyageAI API key (only needed for running examples and the opt-in live API tests, not for the regular test suite)
 
 ### Setup
 
@@ -54,6 +54,9 @@ RUSTDOCFLAGS="-D warnings" cargo doc --no-deps
 
 # Benchmarks compile
 cargo bench --no-run
+
+# Optional: live API tests (need VOYAGE_API_KEY, use a few hundred tokens)
+cargo test --test live-api -- --ignored
 ```
 
 ### 4. Commit
@@ -98,6 +101,7 @@ This project uses `rustfmt` with default settings. Run `cargo fmt` before commit
 |------|----------|---------|
 | Unit tests | `src/<module>.rs` → `#[cfg(test)] mod tests` | Test parsing, serialization, display, edge cases |
 | Integration tests | `tests/*.rs` | Test full HTTP round-trips with mockito |
+| Live API tests | `tests/live-api.rs` (`#[ignore]`) | Check behavior against the real API; run with `cargo test --test live-api -- --ignored` |
 | Doc-tests | `///` comments | Verify documentation examples compile and run |
 | Benchmarks | `benches/benchmarks.rs` | Performance regression tracking |
 

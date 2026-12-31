@@ -854,6 +854,7 @@ dependencies = [
 name = "mongodb-voyageai"
 version = "0.1.5"
 dependencies = [
+ "base64",
  "criterion",
  "mockito",
  "ndarray",

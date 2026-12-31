@@ -3,11 +3,14 @@
 use serde::Deserialize;
 use std::fmt;
 
+use crate::encoding_format::RawEmbedding;
+use crate::output_dtype::OutputDtype;
 use crate::usage::Usage;
 
 #[derive(Debug, Clone, Deserialize)]
 struct EmbeddingData {
-    embedding: Vec<f32>,
+    embedding: RawEmbedding,
+    index: Option<usize>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -15,6 +18,14 @@ struct EmbedResponse {
     model: String,
     data: Vec<EmbeddingData>,
     usage: Usage,
+}
+
+/// Puts `items` in the order of their `index` field, so that position `i`
+/// matches input `i`. Items keep the response order when any index is missing.
+pub(crate) fn sort_by_index<T>(items: &mut [T], index: impl Fn(&T) -> Option<usize>) {
+    if items.iter().all(|item| index(item).is_some()) {
+        items.sort_by_key(|item| index(item));
+    }
 }
 
 /// The response from an embeddings request.
@@ -70,17 +81,28 @@ pub struct Embed {
     pub model: String,
     /// Token usage for this request.
     pub usage: Usage,
-    /// The embedding vectors, one per input text.
+    /// The embedding vectors, one per input text, in input order.
+    ///
+    /// With `output_dtype` set to `int8` or `uint8` the values are whole
+    /// numbers. With `binary` or `ubinary` each value packs 8 dimensions, so a
+    /// vector holds `output_dimension / 8` values (see
+    /// [`OutputDtype::Binary`]).
     pub embeddings: Vec<Vec<f32>>,
 }
 
 impl Embed {
     /// Parses a JSON response body into an [`Embed`].
     ///
+    /// Embeddings encoded as Base64 strings (see
+    /// [`EncodingFormat`](crate::EncodingFormat)) are decoded as `float32`,
+    /// the API's default `output_dtype`. Use [`Embed::parse_with_dtype`] for
+    /// Base64 responses of other data types.
+    ///
     /// # Errors
     ///
-    /// Returns a [`serde_json::Error`] if the JSON is malformed or missing
-    /// required fields (`model`, `data`, `usage`).
+    /// Returns a [`serde_json::Error`] if the JSON is malformed, is missing
+    /// required fields (`model`, `data`, `usage`), or holds a Base64
+    /// embedding that cannot be decoded.
     ///
     /// # Examples
     ///
@@ -97,8 +119,48 @@ impl Embed {
     /// assert_eq!(embed.embeddings[0], vec![1.0]);
     /// ```
     pub fn parse(data: &str) -> Result<Self, serde_json::Error> {
-        let response: EmbedResponse = serde_json::from_str(data)?;
-        let embeddings = response.data.into_iter().map(|d| d.embedding).collect();
+        Self::parse_with_dtype(data, OutputDtype::Float)
+    }
+
+    /// Parses a JSON response body into an [`Embed`], decoding Base64
+    /// embeddings according to the `output_dtype` the request used.
+    ///
+    /// Embeddings sent as JSON arrays are read as they are, whatever the
+    /// `output_dtype`. When every item has an `index`, the embeddings are put
+    /// in `index` order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a [`serde_json::Error`] if the JSON is malformed, is missing
+    /// required fields (`model`, `data`, `usage`), or holds a Base64
+    /// embedding that cannot be decoded.
+    ///
+    /// # Examples
+    ///
+    /// ```rust
+    /// use mongodb_voyageai::{Embed, OutputDtype};
+    ///
+    /// // Base64 of the int8 bytes [-128, -1, 0, 127]
+    /// let json = r#"{
+    ///     "object": "list",
+    ///     "data": [{"object": "embedding", "embedding": "gP8Afw==", "index": 0}],
+    ///     "model": "voyage-4",
+    ///     "usage": {"total_tokens": 1}
+    /// }"#;
+    /// let embed = Embed::parse_with_dtype(json, OutputDtype::Int8).unwrap();
+    /// assert_eq!(embed.embeddings[0], vec![-128.0, -1.0, 0.0, 127.0]);
+    /// ```
+    pub fn parse_with_dtype(
+        data: &str,
+        output_dtype: OutputDtype,
+    ) -> Result<Self, serde_json::Error> {
+        let mut response: EmbedResponse = serde_json::from_str(data)?;
+        sort_by_index(&mut response.data, |d| d.index);
+        let embeddings = response
+            .data
+            .into_iter()
+            .map(|d| d.embedding.into_values(output_dtype))
+            .collect::<Result<_, _>>()?;
         Ok(Self {
             model: response.model,
             usage: response.usage,
@@ -304,5 +366,64 @@ mod tests {
         assert_eq!(cloned.model, embed.model);
         assert_eq!(cloned.embeddings, embed.embeddings);
         assert_eq!(cloned.usage.total_tokens, embed.usage.total_tokens);
+    }
+
+    #[test]
+    fn parse_orders_by_index() {
+        let json = r#"{
+            "object": "list",
+            "data": [
+                {"object": "embedding", "embedding": [2.0], "index": 2},
+                {"object": "embedding", "embedding": [0.0], "index": 0},
+                {"object": "embedding", "embedding": [1.0], "index": 1}
+            ],
+            "model": "voyage-4", "usage": {"total_tokens": 3}
+        }"#;
+        let embed = Embed::parse(json).unwrap();
+        assert_eq!(embed.embeddings, vec![vec![0.0], vec![1.0], vec![2.0]]);
+    }
+
+    #[test]
+    fn sort_by_index_needs_every_index() {
+        let mut items = vec![(Some(1), 'b'), (None, 'x'), (Some(0), 'a')];
+        sort_by_index(&mut items, |item| item.0);
+        assert_eq!(items, vec![(Some(1), 'b'), (None, 'x'), (Some(0), 'a')]);
+
+        let mut items = vec![(Some(1), 'b'), (Some(0), 'a')];
+        sort_by_index(&mut items, |item| item.0);
+        assert_eq!(items, vec![(Some(0), 'a'), (Some(1), 'b')]);
+    }
+
+    #[test]
+    fn parse_base64_defaults_to_float32() {
+        // numpy.array([0.5, -1.25, 3.0], dtype=numpy.float32).tobytes()
+        let json = r#"{
+            "object": "list",
+            "data": [{"object": "embedding", "embedding": "AAAAPwAAoL8AAEBA", "index": 0}],
+            "model": "voyage-4", "usage": {"total_tokens": 1}
+        }"#;
+        let embed = Embed::parse(json).unwrap();
+        assert_eq!(embed.embeddings[0], vec![0.5, -1.25, 3.0]);
+    }
+
+    #[test]
+    fn parse_with_dtype_uint8() {
+        let json = r#"{
+            "object": "list",
+            "data": [{"object": "embedding", "embedding": "gP8Afw==", "index": 0}],
+            "model": "voyage-4", "usage": {"total_tokens": 1}
+        }"#;
+        let embed = Embed::parse_with_dtype(json, OutputDtype::Uint8).unwrap();
+        assert_eq!(embed.embeddings[0], vec![128.0, 255.0, 0.0, 127.0]);
+    }
+
+    #[test]
+    fn parse_invalid_base64() {
+        let json = r#"{
+            "object": "list",
+            "data": [{"object": "embedding", "embedding": "%%%", "index": 0}],
+            "model": "voyage-4", "usage": {"total_tokens": 1}
+        }"#;
+        assert!(Embed::parse(json).is_err());
     }
 }

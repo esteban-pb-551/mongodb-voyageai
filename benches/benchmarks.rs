@@ -211,6 +211,7 @@ fn bench_embed_input_serialize(c: &mut Criterion) {
         truncation: None,
         output_dimension: None,
         output_dtype: None,
+        encoding_format: None,
     };
     group.bench_function("minimal", |b| {
         b.iter(|| serde_json::to_string(black_box(&minimal)).unwrap());
@@ -223,6 +224,7 @@ fn bench_embed_input_serialize(c: &mut Criterion) {
         truncation: Some(true),
         output_dimension: Some(512),
         output_dtype: Some(OutputDtype::Int8),
+        encoding_format: None,
     };
     group.bench_function("full_params", |b| {
         b.iter(|| serde_json::to_string(black_box(&full)).unwrap());
@@ -236,6 +238,7 @@ fn bench_embed_input_serialize(c: &mut Criterion) {
         truncation: None,
         output_dimension: None,
         output_dtype: None,
+        encoding_format: None,
     };
     group.bench_function("100_inputs", |b| {
         b.iter(|| serde_json::to_string(black_box(&batch)).unwrap());
