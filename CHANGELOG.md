@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-31
 
 ### Added
 
@@ -25,10 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking:** code that builds `EmbedInput` or `ContextualizedEmbedInput` with a struct literal must set
+  the new `encoding_format` field (`None` keeps the previous request)
 - Embeddings are put in the order of the response `index` field (when present), so `embedding(i)`
   always matches input `i`; contextualized results and their chunks are ordered the same way
-- Code that builds `EmbedInput` or `ContextualizedEmbedInput` with a struct literal must set the new
-  `encoding_format` field (`None` keeps the previous request)
 
 ### Fixed
 
@@ -52,6 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/v1/embeddings` rejects the contextualized and multimodal models
 - `truncation` documented as defaulting to `true` on the API side
 - `BENCHMARKS.md` network section uses measured JSON and Base64 payload sizes
+
+[0.2.0]: https://github.com/esteban-pb-551/mongodb-voyageai/releases/tag/v0.2.0
 
 ## [0.1.5] - 2026-10-02
 

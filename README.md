@@ -12,7 +12,7 @@ Add `mongodb-voyageai` to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-mongodb-voyageai = "0.1.5"
+mongodb-voyageai = "0.2.0"
 tokio = { version = "1", features = ["full"] }
 ```
 
